@@ -4360,16 +4360,23 @@
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     }
 
-    // --- BRANDED VISUAL STATEMENT & WHATSAPP SHARING ENGINE ---
-    function buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight = false) {
+    // --- BRANDED VISUAL STATEMENT & WHATSAPP SHARING ENGINE (HD MULTI-PAGE) ---
+    function buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight = false, pageInfo = null) {
       const isCust = rep.partyType === 'CUSTOMER';
       const periodText = (dateFrom && dateTo)
         ? `${formatDisplayDate(dateFrom)} to ${formatDisplayDate(dateTo)}`
         : (dateFrom ? `From ${formatDisplayDate(dateFrom)}` : (dateTo ? `Up to ${formatDisplayDate(dateTo)}` : 'All Historical Transactions'));
       const todayStr = getSystemFormattedDateTime();
 
+      const isPaged = Boolean(pageInfo && pageInfo.totalPages > 1);
+      const pageNum = pageInfo ? pageInfo.pageNum : 1;
+      const totalPages = pageInfo ? pageInfo.totalPages : 1;
+      const isFirstPage = !isPaged || pageNum === 1;
+      const isLastPage = !isPaged || pageNum === totalPages;
+
       if (onlyWeight) {
-        const billItems = rep.items.filter(i => i.isBill && !i.isOpeningOrAdj);
+        const allBillItems = rep.items.filter(i => i.isBill && !i.isOpeningOrAdj);
+        const billItems = pageInfo ? pageInfo.itemsSubset : allBillItems;
         const rowsHTML = billItems.map((item, idx) => `
           <tr style="background:${idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'};">
             <td style="padding:12px 10px;border:1px solid #CBD5E1;font-weight:700;font-size:15px;">${escapeHTML(item.dateStr)}</td>
@@ -4383,6 +4390,7 @@
 
         return `
           <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:740px;padding:24px;box-sizing:border-box;">
+            ${isFirstPage ? `
             <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16A34A;padding-bottom:16px;margin-bottom:16px;">
               <div style="display:flex;align-items:center;gap:12px;">
                 <div style="width:50px;height:50px;border-radius:12px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;">⚖️</div>
@@ -4394,6 +4402,7 @@
               <div style="text-align:right;">
                 <div style="font-size:11px;font-weight:700;color:#64748B;">GENERATED ON</div>
                 <div style="font-size:14px;font-weight:800;color:#0F172A;">${todayStr}</div>
+                ${isPaged ? `<div style="font-size:12px;font-weight:800;color:#16A34A;margin-top:3px;">Page ${pageNum} of ${totalPages}</div>` : ''}
               </div>
             </div>
 
@@ -4406,9 +4415,15 @@
               <div style="text-align:right;">
                 <div style="font-size:12px;font-weight:700;color:#64748B;">STATEMENT PERIOD</div>
                 <div style="font-size:15px;font-weight:800;color:#0F172A;">${periodText}</div>
-                <div style="font-size:15px;font-weight:800;color:#16A34A;margin-top:4px;">Total: ${rep.totWeight.toLocaleString()} KG (${billItems.length} Slips)</div>
+                <div style="font-size:15px;font-weight:800;color:#16A34A;margin-top:4px;">Total: ${rep.totWeight.toLocaleString()} KG (${allBillItems.length} Slips)</div>
               </div>
             </div>
+            ` : `
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #16A34A;padding-bottom:10px;margin-bottom:14px;">
+              <div style="font-size:17px;font-weight:900;color:#166534;">⚖️ ${escapeHTML(party.name)} — Weight Slips (Continued)</div>
+              <div style="font-size:13px;font-weight:800;color:#16A34A;">Page ${pageNum} of ${totalPages}</div>
+            </div>
+            `}
 
             <table style="width:100%;border-collapse:collapse;font-size:15px;margin-bottom:16px;">
               <thead>
@@ -4424,15 +4439,17 @@
               <tbody>
                 ${rowsHTML || `<tr><td colspan="6" style="padding:20px;text-align:center;">No weight records in this period.</td></tr>`}
               </tbody>
+              ${isLastPage ? `
               <tfoot>
                 <tr style="background:#0F172A;color:#FFFFFF;font-weight:900;font-size:16px;">
                   <td colspan="5" style="padding:14px 12px;border:1px solid #0F172A;">NET TOTAL VERIFIED WEIGHT</td>
                   <td style="padding:14px 12px;text-align:right;border:1px solid #0F172A;color:#86EFAC;font-size:18px;">${rep.totWeight.toLocaleString()} KG</td>
                 </tr>
               </tfoot>
+              ` : ''}
             </table>
             <div style="border-top:1px dashed #CBD5E1;padding-top:12px;font-size:13px;color:#64748B;display:flex;justify-content:space-between;">
-              <span>Live Chicken Khata & Trading Manager • Verified Weight Slip</span>
+              <span>Live Chicken Khata & Trading Manager • ${isPaged ? `Page ${pageNum}/${totalPages}` : 'Verified Weight Slip'}</span>
               <span>Total Weight: <strong>${rep.totWeight.toLocaleString()} KG</strong></span>
             </div>
           </div>
@@ -4445,7 +4462,7 @@
       const showBal = state.showLedgerBalance !== false;
       const colCount = 5 + (showRate ? 1 : 0) + (showBal ? 1 : 0);
 
-      const displayItems = isSalesOnly
+      const allDisplayItems = isSalesOnly
         ? rep.items.filter(i => !i.isOpeningOrAdj)
         : rep.items;
 
@@ -4456,7 +4473,7 @@
         let rb = 0;
         displayBilledTot = 0;
         displayPaidTot = 0;
-        displayItems.forEach(it => {
+        allDisplayItems.forEach(it => {
           displayBilledTot += Number(it.billedAmt || 0);
           displayPaidTot += Number(it.paidAmt || 0);
           rb += (Number(it.billedAmt || 0) - Number(it.paidAmt || 0));
@@ -4465,13 +4482,15 @@
         displayClosingBal = rb;
       }
 
+      const displayItems = pageInfo ? pageInfo.itemsSubset : allDisplayItems;
+
       const statusLabel = isCust
         ? (displayClosingBal > 0 ? `Customer Owes Rs. ${displayClosingBal.toLocaleString()}` : displayClosingBal < 0 ? `Customer Advance Rs. ${Math.abs(displayClosingBal).toLocaleString()}` : 'Settled (Rs. 0)')
         : (displayClosingBal > 0 ? `We Owe Farm Rs. ${displayClosingBal.toLocaleString()}` : displayClosingBal < 0 ? `Advance Given Rs. ${Math.abs(displayClosingBal).toLocaleString()}` : 'Settled (Rs. 0)');
       const statusColor = displayClosingBal > 0 ? '#DC2626' : displayClosingBal < 0 ? '#16A34A' : '#475569';
 
       let rowsHTML = '';
-      if (rep.hasOpeningBal && !isSalesOnly) {
+      if (isFirstPage && rep.hasOpeningBal && !isSalesOnly) {
         rowsHTML += `
           <tr style="background:#F1F5F9;font-weight:700;font-size:15px;">
             <td style="padding:11px 10px;border:1px solid #CBD5E1;">B/F</td>
@@ -4504,6 +4523,7 @@
 
       return `
         <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:740px;padding:24px;box-sizing:border-box;">
+          ${isFirstPage ? `
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16A34A;padding-bottom:16px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;">
               <div style="width:50px;height:50px;border-radius:12px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;">🐓</div>
@@ -4515,6 +4535,7 @@
             <div style="text-align:right;">
               <div style="font-size:11px;font-weight:700;color:#64748B;">GENERATED ON</div>
               <div style="font-size:14px;font-weight:800;color:#0F172A;">${todayStr}</div>
+              ${isPaged ? `<div style="font-size:12px;font-weight:800;color:#16A34A;margin-top:3px;">Page ${pageNum} of ${totalPages}</div>` : ''}
             </div>
           </div>
 
@@ -4527,7 +4548,7 @@
             <div style="text-align:right;">
               <div style="font-size:12px;font-weight:700;color:#64748B;">STATEMENT PERIOD</div>
               <div style="font-size:15px;font-weight:800;color:#0F172A;">${periodText}</div>
-              <div style="font-size:13px;color:#64748B;margin-top:4px;">${rep.items.length} Transactions</div>
+              <div style="font-size:13px;color:#64748B;margin-top:4px;">${allDisplayItems.length} Transactions</div>
             </div>
           </div>
 
@@ -4551,6 +4572,12 @@
             </div>
             ` : ''}
           </div>
+          ` : `
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #16A34A;padding-bottom:10px;margin-bottom:14px;">
+            <div style="font-size:17px;font-weight:900;color:#166534;">🐓 ${escapeHTML(party.name)} — Khata Statement (Continued)</div>
+            <div style="font-size:13px;font-weight:800;color:#16A34A;">Page ${pageNum} of ${totalPages}</div>
+          </div>
+          `}
 
           <table style="width:100%;border-collapse:collapse;font-size:15px;margin-bottom:16px;">
             <thead>
@@ -4567,6 +4594,7 @@
             <tbody>
               ${rowsHTML || `<tr><td colspan="${colCount}" style="padding:22px;text-align:center;font-size:15px;">No transactions in this period.</td></tr>`}
             </tbody>
+            ${isLastPage ? `
             <tfoot>
               <tr style="background:#1E293B;color:#FFFFFF;font-weight:900;font-size:15px;">
                 <td colspan="2" style="padding:13px 10px;border:1px solid #1E293B;">NET PERIOD TOTALS</td>
@@ -4577,11 +4605,12 @@
                 ${showBal ? `<td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:${displayClosingBal > 0 ? '#FCA5A5' : '#86EFAC'};">Rs. ${displayClosingBal.toLocaleString()}</td>` : ''}
               </tr>
             </tfoot>
+            ` : ''}
           </table>
 
           <div style="border-top:1px dashed #CBD5E1;padding-top:12px;font-size:13px;color:#64748B;display:flex;justify-content:space-between;">
-            <span>Live Chicken Khata & Trading Manager • Official Ledger Statement</span>
-            ${showBal ? `<span>Closing Status: <strong>${statusLabel}</strong></span>` : ''}
+            <span>Live Chicken Khata & Trading Manager • ${isPaged ? `Page ${pageNum} of ${totalPages}` : 'Official Ledger Statement'}</span>
+            ${showBal && isLastPage ? `<span>Closing Status: <strong>${statusLabel}</strong></span>` : ''}
           </div>
         </div>
       `;
@@ -4606,39 +4635,61 @@
       };
 
       const rep = getPartyLedgerData(state.ledgerPartyType, selVal, dateFrom, dateTo);
-      openShareProgressModal(rep.items.length);
+      const isSalesOnly = !onlyWeight && state.ledgerDisplayMode === 'SALES_ONLY';
+      const targetItems = onlyWeight
+        ? rep.items.filter(i => i.isBill && !i.isOpeningOrAdj)
+        : (isSalesOnly ? rep.items.filter(i => !i.isOpeningOrAdj) : rep.items);
 
-      const tempDiv = document.createElement('div');
-      tempDiv.style.cssText = 'position:fixed;top:-99999px;left:-99999px;width:740px;background:#FFFFFF;z-index:-9999;';
-      tempDiv.innerHTML = buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight);
-      document.body.appendChild(tempDiv);
+      openShareProgressModal(targetItems.length);
 
-      await new Promise(r => setTimeout(r, 60));
+      // Split into crisp HD pages of 25 rows max so WhatsApp never compresses tall images into blur!
+      const ROWS_PER_PAGE = 25;
+      const totalPages = Math.max(1, Math.ceil(targetItems.length / ROWS_PER_PAGE));
+      const cleanName = (party.name || 'Statement').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const todayISO = getLocalTodayISO();
+
+      const generatedFiles = [];
+      const generatedBlobs = [];
 
       try {
-        const dynamicScale = rep.items.length > 50 ? 1.4 : 1.8;
-        const canvas = await html2canvas(tempDiv, {
-          scale: dynamicScale,
-          useCORS: true,
-          logging: false,
-          backgroundColor: '#FFFFFF',
-          windowWidth: 740,
-          windowHeight: tempDiv.scrollHeight || 900
-        });
+        for (let p = 0; p < totalPages; p++) {
+          const pageNum = p + 1;
+          const itemsSubset = targetItems.slice(p * ROWS_PER_PAGE, (p + 1) * ROWS_PER_PAGE);
+          const pageInfo = totalPages > 1 ? { pageNum, totalPages, itemsSubset } : null;
 
-        if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
+          const tempDiv = document.createElement('div');
+          tempDiv.style.cssText = 'position:fixed;top:-99999px;left:-99999px;width:740px;background:#FFFFFF;z-index:-9999;';
+          tempDiv.innerHTML = buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight, pageInfo);
+          document.body.appendChild(tempDiv);
 
-        const blob = await new Promise(res => canvas.toBlob(res, 'image/png', 0.92));
-        const cleanName = (party.name || 'Statement').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const fileName = onlyWeight
-          ? `Weight_Slip_${cleanName}_${getLocalTodayISO()}.png`
-          : `Chicken_Khata_${cleanName}_${getLocalTodayISO()}.png`;
-        const imageFile = new File([blob], fileName, { type: 'image/png' });
+          await new Promise(r => setTimeout(r, 50));
+
+          const canvas = await html2canvas(tempDiv, {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            backgroundColor: '#FFFFFF',
+            windowWidth: 740,
+            windowHeight: tempDiv.scrollHeight || 900
+          });
+
+          if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
+
+          const blob = await new Promise(res => canvas.toBlob(res, 'image/png', 1.0));
+          const pageSuffix = totalPages > 1 ? `_Page${pageNum}` : '';
+          const fileName = onlyWeight
+            ? `Weight_Slip_${cleanName}_${todayISO}${pageSuffix}.png`
+            : `Chicken_Khata_${cleanName}_${todayISO}${pageSuffix}.png`;
+          generatedFiles.push(new File([blob], fileName, { type: 'image/png' }));
+          generatedBlobs.push({ blob, fileName });
+        }
 
         if (action === 'download') {
           closeShareProgressModal();
-          downloadBlob(blob, fileName);
-          showToast('📸 Statement PNG saved!');
+          generatedBlobs.forEach((b, idx) => {
+            setTimeout(() => downloadBlob(b.blob, b.fileName), idx * 250);
+          });
+          showToast(`📸 ${generatedBlobs.length > 1 ? generatedBlobs.length + ' HD Pages' : 'Statement PNG'} saved!`);
           return;
         }
 
@@ -4652,19 +4703,21 @@
           const balTxt = isCust
             ? (rep.closingBal > 0 ? `Customer Owes Rs. ${rep.closingBal.toLocaleString()}` : `Settled / Adv Rs. ${Math.abs(rep.closingBal).toLocaleString()}`)
             : (rep.closingBal > 0 ? `We Owe Farm Rs. ${rep.closingBal.toLocaleString()}` : `Settled / Adv Rs. ${Math.abs(rep.closingBal).toLocaleString()}`);
-          msg = `🐓 *LIVE CHICKEN KHATA STATEMENT*\n🏢 *${party.name}*\n📅 Date: ${getSystemFormattedDateTime()}\n⚖️ Total Weight: ${rep.totWeight.toLocaleString()} KG\n💰 *Closing Balance: ${balTxt}*\n\n(Full statement attached)`;
+          msg = `🐓 *LIVE CHICKEN KHATA STATEMENT*\n🏢 *${party.name}*\n📅 Date: ${getSystemFormattedDateTime()}\n⚖️ Total Weight: ${rep.totWeight.toLocaleString()} KG\n💰 *Closing Balance: ${balTxt}*\n\n(Full HD statement attached)`;
         }
 
-        window._pendingShareFile = imageFile;
-        window._pendingShareBlob = blob;
-        window._pendingShareFileName = fileName;
+        window._pendingShareFiles = generatedFiles;
+        window._pendingShareFile = generatedFiles[0];
+        window._pendingShareBlobs = generatedBlobs;
+        window._pendingShareBlob = generatedBlobs[0]?.blob;
+        window._pendingShareFileName = generatedBlobs[0]?.fileName;
         window._pendingShareTitle = `${party.name} - Khata Statement`;
         window._pendingShareText = msg;
         window._pendingWaUrl = `https://api.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`;
 
-        showShareReadyModal(fileName, blob.size);
+        const totalSize = generatedBlobs.reduce((s, b) => s + b.blob.size, 0);
+        showShareReadyModal(generatedBlobs[0].fileName, totalSize, totalPages);
       } catch (err) {
-        if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
         closeShareProgressModal();
         alert('Error generating screenshot: ' + err.message);
       }
@@ -4687,24 +4740,25 @@
       modal.classList.add('open');
     }
 
-    function showShareReadyModal(fileName, fileSize) {
+    function showShareReadyModal(fileName, fileSize, totalPages = 1) {
       const modal = document.getElementById('modal-share-sheet');
       const body = document.getElementById('share-modal-body');
       if (!modal || !body) return;
       const sizeKb = Math.round(fileSize / 1024);
+      const pageLabel = totalPages > 1 ? `${totalPages} HD Pages (Anti-Blur)` : '1 HD Image';
       body.innerHTML = `
         <div style="padding:14px 10px 20px;text-align:center;">
           <div style="width:54px;height:54px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:flex;align-items:center;justify-content:center;font-size:32px;margin:0 auto 10px;">
             <ion-icon name="checkmark-circle"></ion-icon>
           </div>
-          <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">Statement Ready!</h3>
-          <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:16px;">${escapeHTML(fileName)} • ${sizeKb} KB</p>
+          <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">HD Statement Ready!</h3>
+          <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:16px;">${pageLabel} • ${sizeKb} KB</p>
           <button type="button" onclick="triggerReadyNativeShare()" style="width:100%;background:#25D366;color:#fff;font-weight:800;font-size:14px;padding:13px;border-radius:12px;border:none;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;margin-bottom:10px;box-shadow:0 4px 12px rgba(37,211,102,0.3);">
-            <ion-icon name="logo-whatsapp" style="font-size:20px;"></ion-icon> Share to WhatsApp Now
+            <ion-icon name="logo-whatsapp" style="font-size:20px;"></ion-icon> Share ${totalPages > 1 ? totalPages + ' Pages ' : ''}to WhatsApp Now
           </button>
           <div style="display:flex;gap:8px;">
             <button type="button" onclick="triggerReadyDownload()" class="action-btn" style="flex:1;padding:10px;flex-direction:row;gap:5px;">
-              <ion-icon name="download-outline" style="margin:0;font-size:16px;"></ion-icon> Save Image
+              <ion-icon name="download-outline" style="margin:0;font-size:16px;"></ion-icon> Save ${totalPages > 1 ? 'All Images' : 'Image'}
             </button>
             <button type="button" onclick="closeShareProgressModal()" class="action-btn" style="flex:1;padding:10px;color:var(--text-muted);">
               Close
@@ -4716,11 +4770,14 @@
     }
 
     async function triggerReadyNativeShare() {
-      if (!window._pendingShareFile) return;
-      if (navigator.canShare && navigator.canShare({ files: [window._pendingShareFile] })) {
+      const files = (window._pendingShareFiles && window._pendingShareFiles.length > 0)
+        ? window._pendingShareFiles
+        : (window._pendingShareFile ? [window._pendingShareFile] : []);
+      if (files.length === 0) return;
+      if (navigator.canShare && navigator.canShare({ files })) {
         try {
           await navigator.share({
-            files: [window._pendingShareFile],
+            files,
             title: window._pendingShareTitle || 'Khata Statement',
             text: window._pendingShareText || ''
           });
@@ -4731,18 +4788,27 @@
           if (err.name === 'AbortError') return;
         }
       }
-      if (window._pendingShareBlob && window._pendingShareFileName) {
+      if (window._pendingShareBlobs && window._pendingShareBlobs.length > 0) {
+        window._pendingShareBlobs.forEach((b, idx) => {
+          setTimeout(() => downloadBlob(b.blob, b.fileName), idx * 250);
+        });
+      } else if (window._pendingShareBlob && window._pendingShareFileName) {
         downloadBlob(window._pendingShareBlob, window._pendingShareFileName);
       }
       if (window._pendingWaUrl) {
         window.open(window._pendingWaUrl, '_blank');
       }
       closeShareProgressModal();
-      showToast('Screenshot saved & WhatsApp opened!');
+      showToast('HD Screenshots saved & WhatsApp opened!');
     }
 
     function triggerReadyDownload() {
-      if (window._pendingShareBlob && window._pendingShareFileName) {
+      if (window._pendingShareBlobs && window._pendingShareBlobs.length > 0) {
+        window._pendingShareBlobs.forEach((b, idx) => {
+          setTimeout(() => downloadBlob(b.blob, b.fileName), idx * 250);
+        });
+        showToast(`📸 ${window._pendingShareBlobs.length > 1 ? window._pendingShareBlobs.length + ' HD Pages' : 'Image'} saved to device!`);
+      } else if (window._pendingShareBlob && window._pendingShareFileName) {
         downloadBlob(window._pendingShareBlob, window._pendingShareFileName);
         showToast('📸 Saved to device!');
       }
