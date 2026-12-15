@@ -2012,15 +2012,19 @@
             </div>
           </div>
 
-          <!-- Dual Display Modes -->
-          <div class="segmented-tabs" style="margin-bottom: 10px;">
-            <button type="button" class="seg-tab active" id="tab-mode-full" onclick="setLedgerDisplayMode('FULL')">
+          <!-- Dual Display Modes (3 Modes) -->
+          <div class="segmented-tabs" style="margin-bottom: 10px; grid-template-columns: repeat(3, 1fr);">
+            <button type="button" class="seg-tab active" id="tab-mode-full" onclick="setLedgerDisplayMode('FULL')" style="font-size:11px;padding:8px 5px;">
               <ion-icon name="calculator-outline"></ion-icon>
-              <span>Full Financial Statement</span>
+              <span>Full Statement</span>
             </button>
-            <button type="button" class="seg-tab" id="tab-mode-weight" onclick="setLedgerDisplayMode('WEIGHT_ONLY')">
+            <button type="button" class="seg-tab" id="tab-mode-sales" onclick="setLedgerDisplayMode('SALES_ONLY')" style="font-size:11px;padding:8px 5px;">
+              <ion-icon name="bag-check-outline"></ion-icon>
+              <span>Sales Only (بغیر اوپننگ)</span>
+            </button>
+            <button type="button" class="seg-tab" id="tab-mode-weight" onclick="setLedgerDisplayMode('WEIGHT_ONLY')" style="font-size:11px;padding:8px 5px;">
               <ion-icon name="scale-outline"></ion-icon>
-              <span>Weight & Slips (KG Only)</span>
+              <span>Weight (KG)</span>
             </button>
           </div>
 
@@ -2165,22 +2169,27 @@
             </div>
           </div>
 
-          <!-- Cash Recovery & Pending Balance Summary -->
+          <!-- Cash Recovery, Opening & Pending Balance Summary -->
           <div style="background: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 14px; padding: 14px; margin-bottom: 12px;">
             <div style="font-size: 11px; font-weight: 800; color: #166534; text-transform: uppercase; margin-bottom: 10px; display:flex; align-items:center; gap:5px;">
               <ion-icon name="wallet-outline" style="color:var(--primary);font-size:15px;"></ion-icon>
-              <span>Recovery & Pending Balance (وصولی اور پینڈنگ بیلنس)</span>
+              <span>Recovery, Opening & Pending Balance (وصولی، سابقہ اور پینڈنگ بیلنس)</span>
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center;">
-              <div style="background:#FFFFFF;border:1px solid #86EFAC;border-radius:10px;padding:10px 8px;">
-                <div style="font-size:9.5px;font-weight:700;color:#15803D;">TOTAL RECEIVED (کل وصولی)</div>
-                <div style="font-size:15px;font-weight:900;color:#16A34A;margin-top:3px;" id="pnl-total-recovery">Rs. 0</div>
-                <div style="font-size:9.5px;color:#475569;margin-top:2px;" id="pnl-recovery-sub">Period Payments In</div>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center;">
+              <div style="background:#FFFFFF;border:1px solid #86EFAC;border-radius:10px;padding:10px 6px;">
+                <div style="font-size:9px;font-weight:700;color:#15803D;">RECEIVED (کل وصولی)</div>
+                <div style="font-size:14px;font-weight:900;color:#16A34A;margin-top:3px;" id="pnl-total-recovery">Rs. 0</div>
+                <div style="font-size:9px;color:#475569;margin-top:2px;" id="pnl-recovery-sub">Period Payments</div>
               </div>
-              <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:10px 8px;">
-                <div style="font-size:9.5px;font-weight:700;color:#DC2626;">TOTAL PENDING BALANCE (پینڈنگ بقایا)</div>
-                <div style="font-size:15px;font-weight:900;color:#DC2626;margin-top:3px;" id="pnl-total-pending">Rs. 0</div>
-                <div style="font-size:9.5px;color:#991B1B;margin-top:2px;" id="pnl-pending-sub">Total Market Receivables</div>
+              <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px 6px;">
+                <div style="font-size:9px;font-weight:700;color:#B45309;">OPENING / ADJ (سابقہ)</div>
+                <div style="font-size:14px;font-weight:900;color:#D97706;margin-top:3px;" id="pnl-opening-bal">Rs. 0</div>
+                <div style="font-size:9px;color:#92400E;margin-top:2px;">Separate from Sales</div>
+              </div>
+              <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:10px 6px;">
+                <div style="font-size:9px;font-weight:700;color:#DC2626;">PENDING (پینڈنگ بقایا)</div>
+                <div style="font-size:14px;font-weight:900;color:#DC2626;margin-top:3px;" id="pnl-total-pending">Rs. 0</div>
+                <div style="font-size:9px;color:#991B1B;margin-top:2px;" id="pnl-pending-sub">Market Receivables</div>
               </div>
             </div>
           </div>
@@ -2950,6 +2959,14 @@
       renderDashboardFeed();
     }
 
+    function isOpeningOrAdjTxn(t) {
+      if (!t) return false;
+      if (t.slip_no === 'OB') return true;
+      if ((t.type === 'CUSTOMER_SALE' || t.type === 'FARM_PURCHASE') && Number(t.weight_kg || 0) <= 0) return true;
+      if ((t.type === 'PAYMENT_IN' || t.type === 'PAYMENT_OUT') && Number(t.amount || 0) < 0) return true;
+      return false;
+    }
+
     function clearDashDateFilter() {
       const f = document.getElementById('dash-date-from');
       const t = document.getElementById('dash-date-to');
@@ -3033,16 +3050,20 @@
       state.transactions.forEach(t => {
         if (!inRange(t.date)) return;
         if (t.type === 'CUSTOMER_SALE') {
-          rangeSalesRs += Number(t.amount || 0);
-          rangeSalesKg += Number(t.weight_kg || 0);
+          if (!isOpeningOrAdjTxn(t)) {
+            rangeSalesRs += Number(t.amount || 0);
+            rangeSalesKg += Number(t.weight_kg || 0);
+          }
         } else if (t.type === 'FARM_PURCHASE') {
-          const expSum = Number(t.total_expenses || 0);
-          const wtAmt = (t.weight_amount !== undefined)
-            ? Number(t.weight_amount)
-            : (Number(t.amount || 0) - expSum);
-          rangePurchWeightRs += wtAmt;
-          rangePurchKg += Number(t.weight_kg || 0);
-          rangeExpensesRs += expSum;
+          if (!isOpeningOrAdjTxn(t)) {
+            const expSum = Number(t.total_expenses || 0);
+            const wtAmt = (t.weight_amount !== undefined)
+              ? Number(t.weight_amount)
+              : (Number(t.amount || 0) - expSum);
+            rangePurchWeightRs += wtAmt;
+            rangePurchKg += Number(t.weight_kg || 0);
+            rangeExpensesRs += expSum;
+          }
         } else if (t.type === 'EXPENSE') {
           rangeExpensesRs += Number(t.amount || 0);
         }
@@ -3894,11 +3915,12 @@
       document.getElementById('tab-ledger-customer')?.classList.toggle('active', isCust);
       document.getElementById('tab-ledger-supplier')?.classList.toggle('active', !isCust);
       document.getElementById('tab-mode-full')?.classList.toggle('active', state.ledgerDisplayMode === 'FULL');
+      document.getElementById('tab-mode-sales')?.classList.toggle('active', state.ledgerDisplayMode === 'SALES_ONLY');
       document.getElementById('tab-mode-weight')?.classList.toggle('active', state.ledgerDisplayMode === 'WEIGHT_ONLY');
 
       const togglesBox = document.getElementById('ledger-col-toggles');
       if (togglesBox) {
-        togglesBox.style.display = state.ledgerDisplayMode === 'FULL' ? 'flex' : 'none';
+        togglesBox.style.display = state.ledgerDisplayMode === 'WEIGHT_ONLY' ? 'none' : 'flex';
       }
 
       const lbl = document.getElementById('ledger-party-select-label');
@@ -4067,6 +4089,7 @@
           raw: t,
           type: t.type,
           isBill: isBill,
+          isOpeningOrAdj: isOpeningOrAdjTxn(t),
           dateISO: dStr,
           dateStr: formatDateShort(t.date),
           detailText: detailParts.join(' • '),
@@ -4145,8 +4168,13 @@
       document.getElementById('ledger-col2-label').innerText = isCust ? 'TOTAL SALES' : 'TOTAL PURCHASES';
       document.getElementById('ledger-col3-label').innerText = isCust ? 'TOTAL RECEIVED' : 'TOTAL PAID OUT';
 
+      const actualBillItems = rep.items.filter(i => i.isBill && !i.isOpeningOrAdj);
+      const actualBilledTot = actualBillItems.reduce((sum, i) => sum + Number(i.billedAmt || 0), 0);
+
       document.getElementById('ledger-tot-weight').innerText = formatKG(rep.totWeight);
-      document.getElementById('ledger-tot-billed').innerText = formatPKR(rep.totBilled);
+      document.getElementById('ledger-tot-billed').innerText = formatPKR(
+        state.ledgerDisplayMode === 'SALES_ONLY' ? actualBilledTot : rep.totBilled
+      );
       document.getElementById('ledger-tot-paid').innerText = formatPKR(rep.totPaid);
 
       // Render Table according to Display Mode
@@ -4165,7 +4193,7 @@
             <th>Details</th>
           </tr>
         `;
-        const billItems = rep.items.filter(i => i.isBill);
+        const billItems = actualBillItems;
         if (billItems.length === 0) {
           tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text-muted);">No weight slips recorded in this period.</td></tr>`;
         } else {
@@ -4185,6 +4213,46 @@
             <td colspan="4">TOTAL VERIFIED WEIGHT (${billItems.length} Slips)</td>
             <td class="num" style="color:#86EFAC;font-size:12px;">${rep.totWeight.toLocaleString()} KG</td>
             <td></td>
+          </tr>
+        `;
+      } else if (state.ledgerDisplayMode === 'SALES_ONLY') {
+        const showRate = state.showLedgerRate !== false;
+        const colCount = 4 + (showRate ? 1 : 0);
+
+        thead.innerHTML = `
+          <tr>
+            <th>Date</th>
+            <th>Particulars / Slip</th>
+            <th class="num">Weight</th>
+            ${showRate ? '<th class="num">Rate</th>' : ''}
+            <th class="num">${isCust ? 'Sale Amount' : 'Purchase Bill'}</th>
+          </tr>
+        `;
+        if (actualBillItems.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align:center;padding:20px;color:var(--text-muted);">No actual ${isCust ? 'sales' : 'purchases'} found in this period.</td></tr>`;
+        } else {
+          tbody.innerHTML = actualBillItems.map(item => `
+            <tr>
+              <td style="vertical-align:top;"><strong>${escapeHTML(item.dateStr)}</strong></td>
+              <td class="wrap-cell" style="vertical-align:top;">
+                <div>${item.detailHTML || escapeHTML(item.detailText)}</div>
+                <div class="no-print" style="margin-top:4px;">
+                  <button type="button" class="txn-act-btn edit" style="padding:1px 5px;font-size:9.5px;" onclick="openEditTransactionModal(${item.id})">Edit</button>
+                  <button type="button" class="txn-act-btn delete" style="padding:1px 5px;font-size:9.5px;" onclick="deleteTransaction(${item.id})">Del</button>
+                </div>
+              </td>
+              <td class="num" style="vertical-align:top;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
+              ${showRate ? `<td class="num" style="vertical-align:top;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
+              <td class="num" style="vertical-align:top;color:var(--purchase);font-weight:800;">Rs. ${item.billedAmt.toLocaleString()}</td>
+            </tr>
+          `).join('');
+        }
+        tfoot.innerHTML = `
+          <tr>
+            <td colspan="2">ACTUAL ${isCust ? 'SALES' : 'PURCHASES'} TOTAL (${actualBillItems.length} Bills)</td>
+            <td class="num">${rep.totWeight.toLocaleString()} KG</td>
+            ${showRate ? '<td class="num">-</td>' : ''}
+            <td class="num" style="color:#86EFAC;">Rs. ${actualBilledTot.toLocaleString()}</td>
           </tr>
         `;
       } else {
@@ -4270,14 +4338,18 @@
       if (showBal) headers.push('Running_Balance_Rs');
 
       let csv = headers.join(',') + '\r\n';
-      if (rep.hasOpeningBal) {
+      const exportItems = state.ledgerDisplayMode === 'SALES_ONLY'
+        ? rep.items.filter(i => i.isBill && !i.isOpeningOrAdj)
+        : rep.items;
+
+      if (rep.hasOpeningBal && state.ledgerDisplayMode === 'FULL') {
         let bfRow = ['B/F', '"Opening Balance Brought Forward"', '', '', ''];
         if (showRate) bfRow.push('');
         bfRow.push('', '');
         if (showBal) bfRow.push(rep.openingBal);
         csv += bfRow.join(',') + '\r\n';
       }
-      rep.items.forEach(item => {
+      exportItems.forEach(item => {
         const cleanDetail = `"${String(item.detailText).replace(/"/g, '""')}"`;
         let row = [item.dateStr, cleanDetail, `"${item.slipNo}"`, `"${item.vehicleNo}"`, item.weight || ''];
         if (showRate) row.push(item.rate || '');
@@ -4312,7 +4384,7 @@
       const todayStr = getSystemFormattedDateTime();
 
       if (onlyWeight) {
-        const billItems = rep.items.filter(i => i.isBill);
+        const billItems = rep.items.filter(i => i.isBill && !i.isOpeningOrAdj);
         const rowsHTML = billItems.map((item, idx) => `
           <tr style="background:${idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'};">
             <td style="padding:12px 10px;border:1px solid #CBD5E1;font-weight:700;font-size:15px;">${escapeHTML(item.dateStr)}</td>
@@ -4382,10 +4454,18 @@
         `;
       }
 
-      // Full Financial Khata Statement
+      // Full Financial Khata Statement (or Sales/Purchases Only without Opening Balance)
+      const isSalesOnly = !onlyWeight && state.ledgerDisplayMode === 'SALES_ONLY';
       const showRate = state.showLedgerRate !== false;
-      const showBal = state.showLedgerBalance !== false;
-      const colCount = 5 + (showRate ? 1 : 0) + (showBal ? 1 : 0);
+      const showBal = !isSalesOnly && state.showLedgerBalance !== false;
+      const colCount = (isSalesOnly ? 4 : 5) + (showRate ? 1 : 0) + (showBal ? 1 : 0);
+
+      const displayItems = isSalesOnly
+        ? rep.items.filter(i => i.isBill && !i.isOpeningOrAdj)
+        : rep.items;
+      const displayBilledTot = isSalesOnly
+        ? displayItems.reduce((sum, i) => sum + Number(i.billedAmt || 0), 0)
+        : rep.totBilled;
 
       const statusLabel = isCust
         ? (rep.closingBal > 0 ? `Customer Owes Rs. ${rep.closingBal.toLocaleString()}` : rep.closingBal < 0 ? `Customer Advance Rs. ${Math.abs(rep.closingBal).toLocaleString()}` : 'Settled (Rs. 0)')
@@ -4393,7 +4473,7 @@
       const statusColor = rep.closingBal > 0 ? '#DC2626' : rep.closingBal < 0 ? '#16A34A' : '#475569';
 
       let rowsHTML = '';
-      if (rep.hasOpeningBal) {
+      if (rep.hasOpeningBal && !isSalesOnly) {
         rowsHTML += `
           <tr style="background:#F1F5F9;font-weight:700;font-size:15px;">
             <td style="padding:11px 10px;border:1px solid #CBD5E1;">B/F</td>
@@ -4407,7 +4487,7 @@
         `;
       }
 
-      rep.items.forEach((item, idx) => {
+      displayItems.forEach((item, idx) => {
         const bg = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
         const rowBalColor = item.balance > 0 ? '#DC2626' : item.balance < 0 ? '#16A34A' : '#475569';
         rowsHTML += `
@@ -4417,7 +4497,7 @@
             <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
             ${showRate ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
             <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#2563EB;font-weight:800;white-space:nowrap;">${item.billedAmt ? 'Rs. ' + item.billedAmt.toLocaleString() : '-'}</td>
-            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#16A34A;font-weight:800;white-space:nowrap;">${item.paidAmt ? 'Rs. ' + item.paidAmt.toLocaleString() : '-'}</td>
+            ${!isSalesOnly ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#16A34A;font-weight:800;white-space:nowrap;">${item.paidAmt ? 'Rs. ' + item.paidAmt.toLocaleString() : '-'}</td>` : ''}
             ${showBal ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;font-weight:900;color:${rowBalColor};white-space:nowrap;">Rs. ${item.balance.toLocaleString()}</td>` : ''}
           </tr>
         `;
@@ -4452,19 +4532,21 @@
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(${showBal ? 4 : 3},1fr);gap:10px;margin-bottom:16px;">
+          <div style="display:grid;grid-template-columns:repeat(${isSalesOnly ? 2 : (showBal ? 4 : 3)},1fr);gap:10px;margin-bottom:16px;">
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:12px 8px;text-align:center;">
               <div style="font-size:11px;font-weight:700;color:#64748B;">TOTAL WEIGHT</div>
               <div style="font-size:18px;font-weight:900;color:#0F172A;margin-top:4px;">${rep.totWeight.toLocaleString()} KG</div>
             </div>
             <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:12px 8px;text-align:center;">
               <div style="font-size:11px;font-weight:700;color:#1D4ED8;">${isCust ? 'TOTAL SALES' : 'TOTAL PURCHASES'}</div>
-              <div style="font-size:18px;font-weight:900;color:#1D4ED8;margin-top:4px;">Rs. ${rep.totBilled.toLocaleString()}</div>
+              <div style="font-size:18px;font-weight:900;color:#1D4ED8;margin-top:4px;">Rs. ${displayBilledTot.toLocaleString()}</div>
             </div>
+            ${!isSalesOnly ? `
             <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:12px 8px;text-align:center;">
               <div style="font-size:11px;font-weight:700;color:#15803D;">${isCust ? 'TOTAL RECEIVED' : 'TOTAL PAID'}</div>
               <div style="font-size:18px;font-weight:900;color:#15803D;margin-top:4px;">Rs. ${rep.totPaid.toLocaleString()}</div>
             </div>
+            ` : ''}
             ${showBal ? `
             <div style="background:${rep.closingBal > 0 ? '#FEF2F2' : '#F0FDF4'};border:1px solid ${rep.closingBal > 0 ? '#FECACA' : '#BBF7D0'};border-radius:10px;padding:12px 8px;text-align:center;">
               <div style="font-size:11px;font-weight:700;color:${statusColor};">CLOSING BALANCE</div>
@@ -4481,7 +4563,7 @@
                 <th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">Weight</th>
                 ${showRate ? '<th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">Rate</th>' : ''}
                 <th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Sale (Rs.)' : 'Bill (Rs.)'}</th>
-                <th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Recv (Rs.)' : 'Paid (Rs.)'}</th>
+                ${!isSalesOnly ? `<th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Recv (Rs.)' : 'Paid (Rs.)'}</th>` : ''}
                 ${showBal ? '<th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">Balance</th>' : ''}
               </tr>
             </thead>
@@ -4493,8 +4575,8 @@
                 <td colspan="2" style="padding:13px 10px;border:1px solid #1E293B;">NET PERIOD TOTALS</td>
                 <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;">${rep.totWeight.toLocaleString()} KG</td>
                 ${showRate ? '<td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;">-</td>' : ''}
-                <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:#93C5FD;">Rs. ${rep.totBilled.toLocaleString()}</td>
-                <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:#86EFAC;">Rs. ${rep.totPaid.toLocaleString()}</td>
+                <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:#93C5FD;">Rs. ${displayBilledTot.toLocaleString()}</td>
+                ${!isSalesOnly ? `<td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:#86EFAC;">Rs. ${rep.totPaid.toLocaleString()}</td>` : ''}
                 ${showBal ? `<td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:${rep.closingBal > 0 ? '#FCA5A5' : '#86EFAC'};">Rs. ${rep.closingBal.toLocaleString()}</td>` : ''}
               </tr>
             </tfoot>
@@ -4717,6 +4799,7 @@
       let kgBought = 0;
       let kgSold = 0;
       let totalRecoveryIn = 0;
+      let openingReceivableAdj = 0;
 
       const dailyMap = {};
 
@@ -4734,25 +4817,35 @@
         const wt = Number(t.weight_kg || 0);
 
         if (t.type === 'CUSTOMER_SALE') {
-          salesRev += amt;
-          kgSold += wt;
-          dailyMap[dStr].sellKg += wt;
-          dailyMap[dStr].salesRs += amt;
+          if (isOpeningOrAdjTxn(t)) {
+            openingReceivableAdj += amt;
+          } else {
+            salesRev += amt;
+            kgSold += wt;
+            dailyMap[dStr].sellKg += wt;
+            dailyMap[dStr].salesRs += amt;
+          }
         } else if (t.type === 'FARM_PURCHASE') {
-          const embeddedExp = Number(t.total_expenses || 0);
-          const chickenCost = (t.weight_amount !== undefined)
-            ? Number(t.weight_amount)
-            : (amt - embeddedExp);
-          purchCost += chickenCost;
-          kgBought += wt;
-          expVehicle += Number(t.vehicle_fuel || 0);
-          expDriver += Number(t.driver_salary || 0) + Number(t.driver_commission || 0);
-          expMisc += Number(t.misc_expense || 0);
-          dailyMap[dStr].buyKg += wt;
-          dailyMap[dStr].costRs += chickenCost;
-          dailyMap[dStr].expRs += embeddedExp;
+          if (!isOpeningOrAdjTxn(t)) {
+            const embeddedExp = Number(t.total_expenses || 0);
+            const chickenCost = (t.weight_amount !== undefined)
+              ? Number(t.weight_amount)
+              : (amt - embeddedExp);
+            purchCost += chickenCost;
+            kgBought += wt;
+            expVehicle += Number(t.vehicle_fuel || 0);
+            expDriver += Number(t.driver_salary || 0) + Number(t.driver_commission || 0);
+            expMisc += Number(t.misc_expense || 0);
+            dailyMap[dStr].buyKg += wt;
+            dailyMap[dStr].costRs += chickenCost;
+            dailyMap[dStr].expRs += embeddedExp;
+          }
         } else if (t.type === 'PAYMENT_IN') {
-          totalRecoveryIn += amt;
+          if (amt < 0) {
+            openingReceivableAdj += Math.abs(amt);
+          } else {
+            totalRecoveryIn += amt;
+          }
         } else if (t.type === 'EXPENSE') {
           if (t.category === 'VEHICLE_FUEL') expVehicle += amt;
           else if (t.category === 'DRIVER_LABOR') expDriver += amt;
@@ -4788,6 +4881,7 @@
         totalExpenses,
         netProfit,
         totalRecoveryIn,
+        openingReceivableAdj,
         totalMarketPending,
         kgBought,
         kgSold,
@@ -4830,6 +4924,8 @@
 
       const recEl = document.getElementById('pnl-total-recovery');
       if (recEl) recEl.innerText = formatPKR(pnl.totalRecoveryIn);
+      const opEl = document.getElementById('pnl-opening-bal');
+      if (opEl) opEl.innerText = formatPKR(pnl.openingReceivableAdj);
       const pendEl = document.getElementById('pnl-total-pending');
       if (pendEl) pendEl.innerText = formatPKR(pnl.totalMarketPending);
 
@@ -4897,6 +4993,7 @@
         `────────────────────\n` +
         `📊 *${netSign}: Rs. ${Math.abs(pnl.netProfit).toLocaleString()}*\n` +
         `💵 *Total Received (وصولی):* Rs. ${pnl.totalRecoveryIn.toLocaleString()}\n` +
+        `📒 *Opening / Udhaar Adj (سابقہ):* Rs. ${pnl.openingReceivableAdj.toLocaleString()}\n` +
         `⏳ *Total Pending Balance (بقایا):* Rs. ${pnl.totalMarketPending.toLocaleString()}\n` +
         `⚖️ *Weight Diff/Shrinkage:* ${pnl.shrinkageKg.toLocaleString()} KG (${pnl.shrinkagePct.toFixed(1)}%)`;
 
