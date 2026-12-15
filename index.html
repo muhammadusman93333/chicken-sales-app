@@ -1490,20 +1490,20 @@
             <div class="stat-sub" id="dash-today-purch-kg">0 KG Bought</div>
           </div>
 
-          <div class="stat-card expenses" onclick="navTo('purchase')" style="cursor:pointer;">
-            <div class="stat-label">
-              <span id="dash-exp-title">Total Expenses (اخراجات)</span>
-            </div>
-            <div class="stat-value amber" id="dash-today-expenses">Rs. 0</div>
-            <div class="stat-sub" id="dash-today-expenses-sub">Fuel, Salary, Comm & Misc</div>
-          </div>
-
           <div class="stat-card profit-pos" id="dash-profit-card" onclick="navTo('pnl')" style="cursor:pointer;">
             <div class="stat-label">
               <span id="dash-pnl-title">Net P&L (صافی منافع)</span>
             </div>
             <div class="stat-value green" id="dash-today-pnl">Rs. 0</div>
             <div class="stat-sub" id="dash-today-shrinkage">Weight Diff: 0 KG</div>
+          </div>
+
+          <div class="stat-card expenses" onclick="navTo('purchase')" style="cursor:pointer;">
+            <div class="stat-label">
+              <span id="dash-exp-title">Total Expenses (اخراجات)</span>
+            </div>
+            <div class="stat-value amber" id="dash-today-expenses">Rs. 0</div>
+            <div class="stat-sub" id="dash-today-expenses-sub">Fuel, Salary, Comm & Misc</div>
           </div>
         </div>
 
@@ -1802,8 +1802,8 @@
 
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
             <div class="form-group">
-              <label class="form-label">Amount Rs. (رقم)</label>
-              <input type="number" step="1" id="payment-amount" class="form-control" placeholder="e.g. 50000" oninput="updatePaymentImpact()">
+              <label class="form-label">Amount Rs. (رقم — ادھار/سابقہ کے لیے - لگائیں)</label>
+              <input type="number" step="1" id="payment-amount" class="form-control" placeholder="e.g. 50000 or -5000 (udhaar)" oninput="updatePaymentImpact()">
             </div>
             <div class="form-group">
               <label class="form-label">Payment Method (طریقہ)</label>
@@ -3209,11 +3209,6 @@
       const sid = Number(document.getElementById('purch-supplier-select')?.value);
       if (sid) {
         state.activeSupplierId = sid;
-        const supp = state.suppliers.find(s => s.id === sid);
-        const rateInput = document.getElementById('purch-rate');
-        if (supp && supp.default_rate && rateInput && !rateInput.value) {
-          rateInput.value = supp.default_rate;
-        }
       }
       calculatePurchaseTotal();
     }
@@ -3427,11 +3422,6 @@
       const cid = Number(document.getElementById('sale-customer-select')?.value);
       if (cid) {
         state.activeCustomerId = cid;
-        const cust = state.customers.find(c => c.id === cid);
-        const rateInput = document.getElementById('sale-rate');
-        if (cust && cust.default_rate && rateInput) {
-          rateInput.value = cust.default_rate;
-        }
       }
       calculateSaleTotal();
     }
@@ -3679,8 +3669,8 @@
       const ref = (document.getElementById('payment-ref')?.value || '').trim();
       const remarks = (document.getElementById('payment-remarks')?.value || '').trim();
 
-      if (!partyId || amt <= 0) {
-        alert('Please select an account and enter a valid payment amount.');
+      if (!partyId || amt === 0 || isNaN(amt)) {
+        alert('Please select an account and enter a non-zero amount (use - for udhaar/opening balance adjustment).');
         return;
       }
 
@@ -3755,12 +3745,16 @@
 
       container.innerHTML = recent.map(t => {
         const isIn = t.type === 'PAYMENT_IN';
+        const isNegative = Number(t.amount || 0) < 0;
         const party = isIn
           ? (state.customers.find(c => c.id === Number(t.customer_id)) || { name: 'Customer' })
           : (state.suppliers.find(s => s.id === Number(t.supplier_id)) || { name: 'Supplier' });
-        const color = isIn ? 'var(--primary-dark)' : 'var(--purchase)';
-        const badgeLabel = isIn ? 'Payment In (وصولی)' : 'Payment Out (ادائیگی)';
+        const color = isNegative ? 'var(--we-owe)' : (isIn ? 'var(--primary-dark)' : 'var(--purchase)');
+        const badgeLabel = isNegative
+          ? (isIn ? 'Udhaar / Debit Adj. (گاہک لے گیا)' : 'Payable / Credit Adj. (سابقہ بقایا)')
+          : (isIn ? 'Payment In (وصولی)' : 'Payment Out (ادائیگی)');
         const meta = [t.payment_method || 'Cash', t.reference_no ? `Ref: ${t.reference_no}` : '', t.remarks || ''].filter(Boolean).join(' • ');
+        const amtText = (isNegative ? '-' : '') + formatPKR(t.amount);
 
         return `
           <div class="ledger-row">
@@ -3779,7 +3773,7 @@
               </div>
             </div>
             <div class="ledger-amounts">
-              <div class="ledger-amt" style="color:${color};">${formatPKR(t.amount)}</div>
+              <div class="ledger-amt" style="color:${color};">${amtText}</div>
             </div>
           </div>
         `;
@@ -4004,9 +3998,12 @@
         }
 
         runningBal += delta;
+        const isNegPayment = !isBill && amt < 0;
         if (isBill) {
           totWeight += wt;
           totBilled += amt;
+        } else if (isNegPayment) {
+          totBilled += Math.abs(amt);
         } else {
           totPaid += amt;
         }
@@ -4051,10 +4048,14 @@
             detailParts.push(`[${expItems.join(' + ')}]`);
           }
         } else {
-          detailParts.push(`${isCust ? 'Payment Received' : 'Payment Paid'} (${t.payment_method || 'Cash'})`);
+          if (amt < 0) {
+            detailParts.push(`${isCust ? 'Udhaar / Debit Adj. (گاہک لے گیا)' : 'Payable / Credit Adj. (سابقہ بقایا)'} (${t.payment_method || 'Cash'})`);
+          } else {
+            detailParts.push(`${isCust ? 'Payment Received' : 'Payment Paid'} (${t.payment_method || 'Cash'})`);
+          }
           if (t.slip_no) detailParts.push(`Slip #${t.slip_no}`);
           if (t.vehicle_no) detailParts.push(`Veh: ${t.vehicle_no}`);
-          detailLines.push(`<div style="font-weight:700;">${escapeHTML(detailParts.join(' • '))}</div>`);
+          detailLines.push(`<div style="font-weight:700;${amt < 0 ? 'color:#DC2626;' : ''}">${escapeHTML(detailParts.join(' • '))}</div>`);
         }
         if (t.remarks) {
           detailParts.push(t.remarks);
@@ -4075,8 +4076,8 @@
           crates: t.crates || '-',
           weight: wt,
           rate: isBill ? Number(t.rate_per_kg || 0) : 0,
-          billedAmt: isBill ? amt : 0,
-          paidAmt: !isBill ? amt : 0,
+          billedAmt: isBill ? amt : (amt < 0 ? Math.abs(amt) : 0),
+          paidAmt: (!isBill && amt >= 0) ? amt : 0,
           balance: runningBal
         });
       });
@@ -4314,66 +4315,66 @@
         const billItems = rep.items.filter(i => i.isBill);
         const rowsHTML = billItems.map((item, idx) => `
           <tr style="background:${idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'};">
-            <td style="padding:10px 12px;border:1px solid #CBD5E1;font-weight:700;">${escapeHTML(item.dateStr)}</td>
-            <td style="padding:10px 12px;border:1px solid #CBD5E1;font-weight:700;">${escapeHTML(item.slipNo)}</td>
-            <td style="padding:10px 12px;border:1px solid #CBD5E1;">${escapeHTML(item.vehicleNo)}</td>
-            <td style="padding:10px 12px;border:1px solid #CBD5E1;text-align:right;">${escapeHTML(String(item.crates))}</td>
-            <td style="padding:10px 12px;border:1px solid #CBD5E1;">${escapeHTML(item.detailText)}</td>
-            <td style="padding:10px 12px;border:1px solid #CBD5E1;text-align:right;font-weight:900;color:#15803D;font-size:14px;">${item.weight.toLocaleString()} KG</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;font-weight:700;font-size:15px;">${escapeHTML(item.dateStr)}</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;font-weight:700;font-size:15px;">${escapeHTML(item.slipNo)}</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;font-size:15px;">${escapeHTML(item.vehicleNo)}</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;text-align:right;font-size:15px;">${escapeHTML(String(item.crates))}</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;font-size:14px;line-height:1.45;">${item.detailHTML || escapeHTML(item.detailText)}</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;text-align:right;font-weight:900;color:#15803D;font-size:17px;">${item.weight.toLocaleString()} KG</td>
           </tr>
         `).join('');
 
         return `
-          <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:860px;padding:26px;box-sizing:border-box;">
+          <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:740px;padding:24px;box-sizing:border-box;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16A34A;padding-bottom:16px;margin-bottom:16px;">
               <div style="display:flex;align-items:center;gap:12px;">
-                <div style="width:46px;height:46px;border-radius:12px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;">⚖️</div>
+                <div style="width:50px;height:50px;border-radius:12px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;">⚖️</div>
                 <div>
-                  <h1 style="font-size:20px;font-weight:900;color:#166534;margin:0;">LIVE CHICKEN WEIGHT & SLIPS STATEMENT (KG ONLY)</h1>
-                  <p style="font-size:12px;color:#475569;margin:3px 0 0 0;">Verified Scale Weight & Crate Delivery Receipt (وزن پرچی)</p>
+                  <h1 style="font-size:22px;font-weight:900;color:#166534;margin:0;">LIVE CHICKEN WEIGHT & SLIPS (KG ONLY)</h1>
+                  <p style="font-size:14px;color:#475569;margin:4px 0 0 0;">Verified Scale Weight & Crate Delivery Receipt (وزن پرچی)</p>
                 </div>
               </div>
               <div style="text-align:right;">
-                <div style="font-size:10px;font-weight:700;color:#64748B;">GENERATED ON</div>
-                <div style="font-size:13px;font-weight:800;color:#0F172A;">${todayStr}</div>
+                <div style="font-size:11px;font-weight:700;color:#64748B;">GENERATED ON</div>
+                <div style="font-size:14px;font-weight:800;color:#0F172A;">${todayStr}</div>
               </div>
             </div>
 
-            <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;">
+            <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;">
               <div>
-                <div style="font-size:10px;font-weight:800;color:#16A34A;text-transform:uppercase;">${isCust ? 'Customer / Butcher Shop' : 'Poultry Farm / Supplier'}</div>
-                <div style="font-size:19px;font-weight:900;color:#0F172A;margin-top:2px;">${escapeHTML(party.name)}</div>
-                <div style="font-size:12px;color:#475569;margin-top:4px;">📞 ${escapeHTML(party.phone || 'N/A')} ${party.address ? ' • 📍 ' + escapeHTML(party.address) : ''}</div>
+                <div style="font-size:12px;font-weight:800;color:#16A34A;text-transform:uppercase;">${isCust ? 'Customer / Butcher Shop' : 'Poultry Farm / Supplier'}</div>
+                <div style="font-size:22px;font-weight:900;color:#0F172A;margin-top:3px;">${escapeHTML(party.name)}</div>
+                <div style="font-size:14px;color:#475569;margin-top:4px;">📞 ${escapeHTML(party.phone || 'N/A')} ${party.address ? ' • 📍 ' + escapeHTML(party.address) : ''}</div>
               </div>
               <div style="text-align:right;">
-                <div style="font-size:10px;font-weight:700;color:#64748B;">STATEMENT PERIOD</div>
-                <div style="font-size:13px;font-weight:800;color:#0F172A;">${periodText}</div>
-                <div style="font-size:12px;font-weight:800;color:#16A34A;margin-top:3px;">Total Weight: ${rep.totWeight.toLocaleString()} KG (${billItems.length} Slips)</div>
+                <div style="font-size:12px;font-weight:700;color:#64748B;">STATEMENT PERIOD</div>
+                <div style="font-size:15px;font-weight:800;color:#0F172A;">${periodText}</div>
+                <div style="font-size:15px;font-weight:800;color:#16A34A;margin-top:4px;">Total: ${rep.totWeight.toLocaleString()} KG (${billItems.length} Slips)</div>
               </div>
             </div>
 
-            <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;">
+            <table style="width:100%;border-collapse:collapse;font-size:15px;margin-bottom:16px;">
               <thead>
-                <tr style="background:#065F46;color:#FFFFFF;">
-                  <th style="padding:10px 12px;text-align:left;border:1px solid #065F46;">Date</th>
-                  <th style="padding:10px 12px;text-align:left;border:1px solid #065F46;">Slip #</th>
-                  <th style="padding:10px 12px;text-align:left;border:1px solid #065F46;">Vehicle #</th>
-                  <th style="padding:10px 12px;text-align:right;border:1px solid #065F46;">Crates</th>
-                  <th style="padding:10px 12px;text-align:left;border:1px solid #065F46;">Particulars</th>
-                  <th style="padding:10px 12px;text-align:right;border:1px solid #065F46;">Net Weight (KG)</th>
+                <tr style="background:#065F46;color:#FFFFFF;font-size:14px;">
+                  <th style="padding:12px 10px;text-align:left;border:1px solid #065F46;">Date</th>
+                  <th style="padding:12px 10px;text-align:left;border:1px solid #065F46;">Slip #</th>
+                  <th style="padding:12px 10px;text-align:left;border:1px solid #065F46;">Vehicle #</th>
+                  <th style="padding:12px 10px;text-align:right;border:1px solid #065F46;">Crates</th>
+                  <th style="padding:12px 10px;text-align:left;border:1px solid #065F46;">Particulars</th>
+                  <th style="padding:12px 10px;text-align:right;border:1px solid #065F46;">Net Weight</th>
                 </tr>
               </thead>
               <tbody>
                 ${rowsHTML || `<tr><td colspan="6" style="padding:20px;text-align:center;">No weight records in this period.</td></tr>`}
               </tbody>
               <tfoot>
-                <tr style="background:#0F172A;color:#FFFFFF;font-weight:900;font-size:13px;">
-                  <td colspan="5" style="padding:12px;border:1px solid #0F172A;">NET TOTAL VERIFIED WEIGHT</td>
-                  <td style="padding:12px;text-align:right;border:1px solid #0F172A;color:#86EFAC;font-size:15px;">${rep.totWeight.toLocaleString()} KG</td>
+                <tr style="background:#0F172A;color:#FFFFFF;font-weight:900;font-size:16px;">
+                  <td colspan="5" style="padding:14px 12px;border:1px solid #0F172A;">NET TOTAL VERIFIED WEIGHT</td>
+                  <td style="padding:14px 12px;text-align:right;border:1px solid #0F172A;color:#86EFAC;font-size:18px;">${rep.totWeight.toLocaleString()} KG</td>
                 </tr>
               </tfoot>
             </table>
-            <div style="border-top:1px dashed #CBD5E1;padding-top:10px;font-size:11px;color:#64748B;display:flex;justify-content:space-between;">
+            <div style="border-top:1px dashed #CBD5E1;padding-top:12px;font-size:13px;color:#64748B;display:flex;justify-content:space-between;">
               <span>Live Chicken Khata & Trading Manager • Verified Weight Slip</span>
               <span>Total Weight: <strong>${rep.totWeight.toLocaleString()} KG</strong></span>
             </div>
@@ -4394,14 +4395,14 @@
       let rowsHTML = '';
       if (rep.hasOpeningBal) {
         rowsHTML += `
-          <tr style="background:#F1F5F9;font-weight:700;">
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;">B/F</td>
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;">Opening Balance Brought Forward</td>
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>
-            ${showRate ? '<td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>' : ''}
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>
-            ${showBal ? `<td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;font-weight:800;">Rs. ${rep.openingBal.toLocaleString()}</td>` : ''}
+          <tr style="background:#F1F5F9;font-weight:700;font-size:15px;">
+            <td style="padding:11px 10px;border:1px solid #CBD5E1;">B/F</td>
+            <td style="padding:11px 10px;border:1px solid #CBD5E1;">Opening Balance Brought Forward</td>
+            <td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>
+            ${showRate ? '<td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>' : ''}
+            <td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>
+            <td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;">-</td>
+            ${showBal ? `<td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;font-weight:800;">Rs. ${rep.openingBal.toLocaleString()}</td>` : ''}
           </tr>
         `;
       }
@@ -4410,96 +4411,96 @@
         const bg = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
         const rowBalColor = item.balance > 0 ? '#DC2626' : item.balance < 0 ? '#16A34A' : '#475569';
         rowsHTML += `
-          <tr style="background:${bg};">
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;font-weight:700;vertical-align:top;">${escapeHTML(item.dateStr)}</td>
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;vertical-align:top;line-height:1.4;">${item.detailHTML || escapeHTML(item.detailText)}</td>
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
-            ${showRate ? `<td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#2563EB;font-weight:700;">${item.billedAmt ? 'Rs. ' + item.billedAmt.toLocaleString() : '-'}</td>
-            <td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#16A34A;font-weight:700;">${item.paidAmt ? 'Rs. ' + item.paidAmt.toLocaleString() : '-'}</td>
-            ${showBal ? `<td style="padding:9px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;font-weight:800;color:${rowBalColor};">Rs. ${item.balance.toLocaleString()}</td>` : ''}
+          <tr style="background:${bg};font-size:15px;">
+            <td style="padding:11px 9px;border:1px solid #CBD5E1;font-weight:700;vertical-align:top;white-space:nowrap;">${escapeHTML(item.dateStr)}</td>
+            <td style="padding:11px 9px;border:1px solid #CBD5E1;vertical-align:top;line-height:1.45;font-size:14px;">${item.detailHTML || escapeHTML(item.detailText)}</td>
+            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
+            ${showRate ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
+            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#2563EB;font-weight:800;white-space:nowrap;">${item.billedAmt ? 'Rs. ' + item.billedAmt.toLocaleString() : '-'}</td>
+            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#16A34A;font-weight:800;white-space:nowrap;">${item.paidAmt ? 'Rs. ' + item.paidAmt.toLocaleString() : '-'}</td>
+            ${showBal ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;font-weight:900;color:${rowBalColor};white-space:nowrap;">Rs. ${item.balance.toLocaleString()}</td>` : ''}
           </tr>
         `;
       });
 
       return `
-        <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:880px;padding:26px;box-sizing:border-box;">
+        <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:740px;padding:24px;box-sizing:border-box;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16A34A;padding-bottom:16px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;">
-              <div style="width:46px;height:46px;border-radius:12px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;">🐓</div>
+              <div style="width:50px;height:50px;border-radius:12px;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;">🐓</div>
               <div>
-                <h1 style="font-size:21px;font-weight:900;color:#166534;margin:0;">LIVE CHICKEN TRADING & KHATA STATEMENT</h1>
-                <p style="font-size:12px;color:#475569;margin:3px 0 0 0;">Official Account Ledger (${isCust ? 'Customer Receivable Khata / گاہک کھاتہ' : 'Supplier Payable Khata / فارم کھاتہ'})</p>
+                <h1 style="font-size:22px;font-weight:900;color:#166534;margin:0;">LIVE CHICKEN TRADING & KHATA</h1>
+                <p style="font-size:14px;color:#475569;margin:4px 0 0 0;">Official Ledger (${isCust ? 'Customer Khata / گاہک کھاتہ' : 'Supplier Khata / فارم کھاتہ'})</p>
               </div>
             </div>
             <div style="text-align:right;">
-              <div style="font-size:10px;font-weight:700;color:#64748B;">GENERATED ON</div>
-              <div style="font-size:13px;font-weight:800;color:#0F172A;">${todayStr}</div>
+              <div style="font-size:11px;font-weight:700;color:#64748B;">GENERATED ON</div>
+              <div style="font-size:14px;font-weight:800;color:#0F172A;">${todayStr}</div>
             </div>
           </div>
 
-          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;">
+          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;">
             <div>
-              <div style="font-size:10px;font-weight:800;color:#16A34A;text-transform:uppercase;">${isCust ? 'Customer Account' : 'Supplier / Farm Account'}</div>
-              <div style="font-size:19px;font-weight:900;color:#0F172A;margin-top:2px;">${escapeHTML(party.name)}</div>
-              <div style="font-size:12px;color:#475569;margin-top:4px;">📞 ${escapeHTML(party.phone || 'N/A')} ${party.address ? ' • 📍 ' + escapeHTML(party.address) : ''}</div>
+              <div style="font-size:12px;font-weight:800;color:#16A34A;text-transform:uppercase;">${isCust ? 'Customer Account' : 'Supplier / Farm Account'}</div>
+              <div style="font-size:22px;font-weight:900;color:#0F172A;margin-top:3px;">${escapeHTML(party.name)}</div>
+              <div style="font-size:14px;color:#475569;margin-top:4px;">📞 ${escapeHTML(party.phone || 'N/A')} ${party.address ? ' • 📍 ' + escapeHTML(party.address) : ''}</div>
             </div>
             <div style="text-align:right;">
-              <div style="font-size:10px;font-weight:700;color:#64748B;">STATEMENT PERIOD</div>
-              <div style="font-size:13px;font-weight:800;color:#0F172A;">${periodText}</div>
-              <div style="font-size:11px;color:#64748B;margin-top:3px;">${rep.items.length} Transactions</div>
+              <div style="font-size:12px;font-weight:700;color:#64748B;">STATEMENT PERIOD</div>
+              <div style="font-size:15px;font-weight:800;color:#0F172A;">${periodText}</div>
+              <div style="font-size:13px;color:#64748B;margin-top:4px;">${rep.items.length} Transactions</div>
             </div>
           </div>
 
           <div style="display:grid;grid-template-columns:repeat(${showBal ? 4 : 3},1fr);gap:10px;margin-bottom:16px;">
-            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:10px;text-align:center;">
-              <div style="font-size:10px;font-weight:700;color:#64748B;">TOTAL WEIGHT</div>
-              <div style="font-size:15px;font-weight:900;color:#0F172A;margin-top:4px;">${rep.totWeight.toLocaleString()} KG</div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:12px 8px;text-align:center;">
+              <div style="font-size:11px;font-weight:700;color:#64748B;">TOTAL WEIGHT</div>
+              <div style="font-size:18px;font-weight:900;color:#0F172A;margin-top:4px;">${rep.totWeight.toLocaleString()} KG</div>
             </div>
-            <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px;text-align:center;">
-              <div style="font-size:10px;font-weight:700;color:#1D4ED8;">${isCust ? 'TOTAL SALES' : 'TOTAL PURCHASES'}</div>
-              <div style="font-size:15px;font-weight:900;color:#1D4ED8;margin-top:4px;">Rs. ${rep.totBilled.toLocaleString()}</div>
+            <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:12px 8px;text-align:center;">
+              <div style="font-size:11px;font-weight:700;color:#1D4ED8;">${isCust ? 'TOTAL SALES' : 'TOTAL PURCHASES'}</div>
+              <div style="font-size:18px;font-weight:900;color:#1D4ED8;margin-top:4px;">Rs. ${rep.totBilled.toLocaleString()}</div>
             </div>
-            <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:10px;text-align:center;">
-              <div style="font-size:10px;font-weight:700;color:#15803D;">${isCust ? 'TOTAL RECEIVED' : 'TOTAL PAID'}</div>
-              <div style="font-size:15px;font-weight:900;color:#15803D;margin-top:4px;">Rs. ${rep.totPaid.toLocaleString()}</div>
+            <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:12px 8px;text-align:center;">
+              <div style="font-size:11px;font-weight:700;color:#15803D;">${isCust ? 'TOTAL RECEIVED' : 'TOTAL PAID'}</div>
+              <div style="font-size:18px;font-weight:900;color:#15803D;margin-top:4px;">Rs. ${rep.totPaid.toLocaleString()}</div>
             </div>
             ${showBal ? `
-            <div style="background:${rep.closingBal > 0 ? '#FEF2F2' : '#F0FDF4'};border:1px solid ${rep.closingBal > 0 ? '#FECACA' : '#BBF7D0'};border-radius:10px;padding:10px;text-align:center;">
-              <div style="font-size:10px;font-weight:700;color:${statusColor};">CLOSING BALANCE</div>
-              <div style="font-size:14px;font-weight:900;color:${statusColor};margin-top:4px;">${statusLabel}</div>
+            <div style="background:${rep.closingBal > 0 ? '#FEF2F2' : '#F0FDF4'};border:1px solid ${rep.closingBal > 0 ? '#FECACA' : '#BBF7D0'};border-radius:10px;padding:12px 8px;text-align:center;">
+              <div style="font-size:11px;font-weight:700;color:${statusColor};">CLOSING BALANCE</div>
+              <div style="font-size:16px;font-weight:900;color:${statusColor};margin-top:4px;">${statusLabel}</div>
             </div>
             ` : ''}
           </div>
 
-          <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;">
+          <table style="width:100%;border-collapse:collapse;font-size:15px;margin-bottom:16px;">
             <thead>
-              <tr style="background:#0F172A;color:#FFFFFF;">
-                <th style="padding:10px;text-align:left;border:1px solid #0F172A;">Date</th>
-                <th style="padding:10px;text-align:left;border:1px solid #0F172A;">Particulars / Details</th>
-                <th style="padding:10px;text-align:right;border:1px solid #0F172A;">Weight</th>
-                ${showRate ? '<th style="padding:10px;text-align:right;border:1px solid #0F172A;">Rate</th>' : ''}
-                <th style="padding:10px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Sale (Rs.)' : 'Bill (Rs.)'}</th>
-                <th style="padding:10px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Received (Rs.)' : 'Paid (Rs.)'}</th>
-                ${showBal ? '<th style="padding:10px;text-align:right;border:1px solid #0F172A;">Balance (Rs.)</th>' : ''}
+              <tr style="background:#0F172A;color:#FFFFFF;font-size:14px;">
+                <th style="padding:12px 9px;text-align:left;border:1px solid #0F172A;">Date</th>
+                <th style="padding:12px 9px;text-align:left;border:1px solid #0F172A;">Particulars / Details</th>
+                <th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">Weight</th>
+                ${showRate ? '<th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">Rate</th>' : ''}
+                <th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Sale (Rs.)' : 'Bill (Rs.)'}</th>
+                <th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">${isCust ? 'Recv (Rs.)' : 'Paid (Rs.)'}</th>
+                ${showBal ? '<th style="padding:12px 9px;text-align:right;border:1px solid #0F172A;">Balance</th>' : ''}
               </tr>
             </thead>
             <tbody>
-              ${rowsHTML || `<tr><td colspan="${colCount}" style="padding:20px;text-align:center;">No transactions in this period.</td></tr>`}
+              ${rowsHTML || `<tr><td colspan="${colCount}" style="padding:22px;text-align:center;font-size:15px;">No transactions in this period.</td></tr>`}
             </tbody>
             <tfoot>
-              <tr style="background:#1E293B;color:#FFFFFF;font-weight:800;">
-                <td colspan="2" style="padding:11px;border:1px solid #1E293B;">NET PERIOD TOTALS</td>
-                <td style="padding:11px;text-align:right;border:1px solid #1E293B;">${rep.totWeight.toLocaleString()} KG</td>
-                ${showRate ? '<td style="padding:11px;text-align:right;border:1px solid #1E293B;">-</td>' : ''}
-                <td style="padding:11px;text-align:right;border:1px solid #1E293B;color:#93C5FD;">Rs. ${rep.totBilled.toLocaleString()}</td>
-                <td style="padding:11px;text-align:right;border:1px solid #1E293B;color:#86EFAC;">Rs. ${rep.totPaid.toLocaleString()}</td>
-                ${showBal ? `<td style="padding:11px;text-align:right;border:1px solid #1E293B;color:${rep.closingBal > 0 ? '#FCA5A5' : '#86EFAC'};">Rs. ${rep.closingBal.toLocaleString()}</td>` : ''}
+              <tr style="background:#1E293B;color:#FFFFFF;font-weight:900;font-size:15px;">
+                <td colspan="2" style="padding:13px 10px;border:1px solid #1E293B;">NET PERIOD TOTALS</td>
+                <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;">${rep.totWeight.toLocaleString()} KG</td>
+                ${showRate ? '<td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;">-</td>' : ''}
+                <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:#93C5FD;">Rs. ${rep.totBilled.toLocaleString()}</td>
+                <td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:#86EFAC;">Rs. ${rep.totPaid.toLocaleString()}</td>
+                ${showBal ? `<td style="padding:13px 10px;text-align:right;border:1px solid #1E293B;color:${rep.closingBal > 0 ? '#FCA5A5' : '#86EFAC'};">Rs. ${rep.closingBal.toLocaleString()}</td>` : ''}
               </tr>
             </tfoot>
           </table>
 
-          <div style="border-top:1px dashed #CBD5E1;padding-top:10px;font-size:11px;color:#64748B;display:flex;justify-content:space-between;">
+          <div style="border-top:1px dashed #CBD5E1;padding-top:12px;font-size:13px;color:#64748B;display:flex;justify-content:space-between;">
             <span>Live Chicken Khata & Trading Manager • Official Ledger Statement</span>
             ${showBal ? `<span>Closing Status: <strong>${statusLabel}</strong></span>` : ''}
           </div>
@@ -4529,20 +4530,20 @@
       openShareProgressModal(rep.items.length);
 
       const tempDiv = document.createElement('div');
-      tempDiv.style.cssText = 'position:fixed;top:-99999px;left:-99999px;width:880px;background:#FFFFFF;z-index:-9999;';
+      tempDiv.style.cssText = 'position:fixed;top:-99999px;left:-99999px;width:740px;background:#FFFFFF;z-index:-9999;';
       tempDiv.innerHTML = buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight);
       document.body.appendChild(tempDiv);
 
       await new Promise(r => setTimeout(r, 60));
 
       try {
-        const dynamicScale = rep.items.length > 50 ? 1.3 : 1.6;
+        const dynamicScale = rep.items.length > 50 ? 1.4 : 1.8;
         const canvas = await html2canvas(tempDiv, {
           scale: dynamicScale,
           useCORS: true,
           logging: false,
           backgroundColor: '#FFFFFF',
-          windowWidth: 880,
+          windowWidth: 740,
           windowHeight: tempDiv.scrollHeight || 900
         });
 
