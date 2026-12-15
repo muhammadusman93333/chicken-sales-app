@@ -1505,6 +1505,15 @@
             <div class="stat-value amber" id="dash-today-expenses">Rs. 0</div>
             <div class="stat-sub" id="dash-today-expenses-sub">Fuel, Salary, Comm & Misc</div>
           </div>
+
+          <div class="stat-card" onclick="navTo('ledger')" style="cursor:pointer; grid-column: 1 / -1; border-left: 4px solid #6366F1; background: linear-gradient(135deg, #FFFFFF, #EEF2FF);">
+            <div class="stat-label">
+              <span id="dash-ob-title">Total Opening Balance (کل سابقہ بیلنس)</span>
+              <ion-icon name="document-text-outline" style="color:#4F46E5;font-size:15px;"></ion-icon>
+            </div>
+            <div class="stat-value" id="dash-opening-bal" style="color:#3730A3;">Rs. 0</div>
+            <div class="stat-sub" id="dash-opening-bal-sub">Customer & Supplier Opening Balances</div>
+          </div>
         </div>
 
         <!-- Recent Transactions Feed -->
@@ -3040,22 +3049,30 @@
         }
       });
 
-      // 3. Sales, Purchases, Expenses, Net Profit/Loss, Shrinkage for selected range
+      // 3. Sales, Purchases, Expenses, Net Profit/Loss, Shrinkage & Opening Balance for selected range
       let rangeSalesRs = 0;
       let rangeSalesKg = 0;
       let rangePurchWeightRs = 0;
       let rangePurchKg = 0;
       let rangeExpensesRs = 0;
+      let rangeCustOpeningBal = 0;
+      let rangeCustOpeningCount = 0;
+      let rangeSuppOpeningBal = 0;
 
       state.transactions.forEach(t => {
         if (!inRange(t.date)) return;
         if (t.type === 'CUSTOMER_SALE') {
-          if (!isOpeningOrAdjTxn(t)) {
+          if (isOpeningOrAdjTxn(t)) {
+            rangeCustOpeningBal += Number(t.amount || 0);
+            rangeCustOpeningCount++;
+          } else {
             rangeSalesRs += Number(t.amount || 0);
             rangeSalesKg += Number(t.weight_kg || 0);
           }
         } else if (t.type === 'FARM_PURCHASE') {
-          if (!isOpeningOrAdjTxn(t)) {
+          if (isOpeningOrAdjTxn(t)) {
+            rangeSuppOpeningBal += Number(t.amount || 0);
+          } else {
             const expSum = Number(t.total_expenses || 0);
             const wtAmt = (t.weight_amount !== undefined)
               ? Number(t.weight_amount)
@@ -3064,6 +3081,11 @@
             rangePurchKg += Number(t.weight_kg || 0);
             rangeExpensesRs += expSum;
           }
+        } else if (t.type === 'PAYMENT_IN' && Number(t.amount || 0) < 0) {
+          rangeCustOpeningBal += Math.abs(Number(t.amount || 0));
+          rangeCustOpeningCount++;
+        } else if (t.type === 'PAYMENT_OUT' && Number(t.amount || 0) < 0) {
+          rangeSuppOpeningBal += Math.abs(Number(t.amount || 0));
         } else if (t.type === 'EXPENSE') {
           rangeExpensesRs += Number(t.amount || 0);
         }
@@ -3102,6 +3124,15 @@
       }
       if (shrinkEl) {
         shrinkEl.innerText = `Unsold / Shrink: ${rangeWeightDiff.toLocaleString()} KG`;
+      }
+
+      const obValEl = document.getElementById('dash-opening-bal');
+      const obSubEl = document.getElementById('dash-opening-bal-sub');
+      if (obValEl) obValEl.innerText = formatPKR(rangeCustOpeningBal);
+      if (obSubEl) {
+        obSubEl.innerText = rangeSuppOpeningBal > 0
+          ? `${rangeCustOpeningCount} Customer OB • Farm OB: ${formatPKR(rangeSuppOpeningBal)}`
+          : `${rangeCustOpeningCount} Customer Opening Entries (${periodTag})`;
       }
 
       renderDashboardFeed();
@@ -4389,7 +4420,7 @@
         `).join('');
 
         return `
-          <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:900px;padding:24px;box-sizing:border-box;">
+          <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:960px;padding:24px;box-sizing:border-box;">
             ${isFirstPage ? `
             <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16A34A;padding-bottom:16px;margin-bottom:16px;">
               <div style="display:flex;align-items:center;gap:12px;">
@@ -4510,19 +4541,19 @@
         const rowBalColor = rowBal > 0 ? '#DC2626' : rowBal < 0 ? '#16A34A' : '#475569';
         rowsHTML += `
           <tr style="background:${bg};font-size:15px;">
-            <td style="padding:11px 9px;border:1px solid #CBD5E1;font-weight:700;vertical-align:top;white-space:nowrap;">${escapeHTML(item.dateStr)}</td>
-            <td style="padding:11px 9px;border:1px solid #CBD5E1;vertical-align:top;line-height:1.45;font-size:14px;">${item.detailHTML || escapeHTML(item.detailText)}</td>
-            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
-            ${showRate ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
-            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#2563EB;font-weight:800;white-space:nowrap;">${item.billedAmt ? 'Rs. ' + item.billedAmt.toLocaleString() : '-'}</td>
-            <td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#16A34A;font-weight:800;white-space:nowrap;">${item.paidAmt ? 'Rs. ' + item.paidAmt.toLocaleString() : '-'}</td>
-            ${showBal ? `<td style="padding:11px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;font-weight:900;color:${rowBalColor};white-space:nowrap;">Rs. ${rowBal.toLocaleString()}</td>` : ''}
+            <td style="padding:8px 9px;border:1px solid #CBD5E1;font-weight:700;vertical-align:top;white-space:nowrap;">${escapeHTML(item.dateStr)}</td>
+            <td style="padding:8px 9px;border:1px solid #CBD5E1;vertical-align:top;line-height:1.35;font-size:14px;">${item.detailHTML || escapeHTML(item.detailText)}</td>
+            <td style="padding:8px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
+            ${showRate ? `<td style="padding:8px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
+            <td style="padding:8px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#2563EB;font-weight:800;white-space:nowrap;">${item.billedAmt ? 'Rs. ' + item.billedAmt.toLocaleString() : '-'}</td>
+            <td style="padding:8px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#16A34A;font-weight:800;white-space:nowrap;">${item.paidAmt ? 'Rs. ' + item.paidAmt.toLocaleString() : '-'}</td>
+            ${showBal ? `<td style="padding:8px 9px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;font-weight:900;color:${rowBalColor};white-space:nowrap;">Rs. ${rowBal.toLocaleString()}</td>` : ''}
           </tr>
         `;
       });
 
       return `
-        <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:900px;padding:24px;box-sizing:border-box;">
+        <div style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:960px;padding:24px;box-sizing:border-box;">
           ${isFirstPage ? `
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16A34A;padding-bottom:16px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;">
@@ -4642,47 +4673,40 @@
 
       openShareProgressModal(targetItems.length);
 
-      // Split into crisp HD pages of 10 rows max so aspect ratio stays ~1:1.3 and WhatsApp never blurs!
-      const ROWS_PER_PAGE = 10;
-      const totalPages = Math.max(1, Math.ceil(targetItems.length / ROWS_PER_PAGE));
+      // Single full-scroll high-resolution screenshot (all records in one image)
       const cleanName = (party.name || 'Statement').replace(/[^a-zA-Z0-9_-]/g, '_');
       const todayISO = getLocalTodayISO();
+      const fileName = onlyWeight
+        ? `Weight_Slip_${cleanName}_${todayISO}.png`
+        : `Chicken_Khata_${cleanName}_${todayISO}.png`;
 
-      const generatedFiles = [];
-      const generatedBlobs = [];
+      const tempDiv = document.createElement('div');
+      tempDiv.style.cssText = 'position:fixed;top:-99999px;left:-99999px;width:960px;background:#FFFFFF;z-index:-9999;';
+      tempDiv.innerHTML = buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight, null);
+      document.body.appendChild(tempDiv);
+
+      await new Promise(r => setTimeout(r, 60));
 
       try {
-        for (let p = 0; p < totalPages; p++) {
-          const pageNum = p + 1;
-          const itemsSubset = targetItems.slice(p * ROWS_PER_PAGE, (p + 1) * ROWS_PER_PAGE);
-          const pageInfo = totalPages > 1 ? { pageNum, totalPages, itemsSubset } : null;
+        const fullH = tempDiv.scrollHeight || 900;
+        // High-DPI scale (2.5x up to 5000px height, 2.0x above so canvas stays within browser limits)
+        const hdScale = fullH > 5000 ? 2.0 : 2.5;
+        const canvas = await html2canvas(tempDiv, {
+          scale: hdScale,
+          useCORS: true,
+          logging: false,
+          backgroundColor: '#FFFFFF',
+          windowWidth: 960,
+          windowHeight: fullH
+        });
 
-          const tempDiv = document.createElement('div');
-          tempDiv.style.cssText = 'position:fixed;top:-99999px;left:-99999px;width:900px;background:#FFFFFF;z-index:-9999;';
-          tempDiv.innerHTML = buildPrintableLedgerHTML(party, rep, dateFrom, dateTo, onlyWeight, pageInfo);
-          document.body.appendChild(tempDiv);
+        if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
 
-          await new Promise(r => setTimeout(r, 50));
-
-          const canvas = await html2canvas(tempDiv, {
-            scale: 2,
-            useCORS: true,
-            logging: false,
-            backgroundColor: '#FFFFFF',
-            windowWidth: 900,
-            windowHeight: tempDiv.scrollHeight || 900
-          });
-
-          if (document.body.contains(tempDiv)) document.body.removeChild(tempDiv);
-
-          const blob = await new Promise(res => canvas.toBlob(res, 'image/png', 1.0));
-          const pageSuffix = totalPages > 1 ? `_Page${pageNum}` : '';
-          const fileName = onlyWeight
-            ? `Weight_Slip_${cleanName}_${todayISO}${pageSuffix}.png`
-            : `Chicken_Khata_${cleanName}_${todayISO}${pageSuffix}.png`;
-          generatedFiles.push(new File([blob], fileName, { type: 'image/png' }));
-          generatedBlobs.push({ blob, fileName });
-        }
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png', 1.0));
+        const imageFile = new File([blob], fileName, { type: 'image/png' });
+        const generatedFiles = [imageFile];
+        const generatedBlobs = [{ blob, fileName }];
+        const totalPages = 1;
 
         if (action === 'download') {
           closeShareProgressModal();
