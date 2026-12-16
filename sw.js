@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chicken-khata-cache-v11';
+const CACHE_NAME = 'chicken-khata-cache-v12';
 // Dynamically resolve base scope path (e.g. '/sales-app/' or '/')
 const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/?$/, '/');
 

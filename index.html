@@ -4414,14 +4414,14 @@
             <td style="padding:12px 10px;border:1px solid #CBD5E1;font-weight:700;font-size:20px;">${escapeHTML(item.slipNo)}</td>
             <td style="padding:12px 10px;border:1px solid #CBD5E1;font-size:20px;">${escapeHTML(item.vehicleNo)}</td>
             <td style="padding:12px 10px;border:1px solid #CBD5E1;text-align:right;font-size:20px;">${escapeHTML(String(item.crates))}</td>
-            <td style="padding:12px 10px;border:1px solid #CBD5E1;font-size:19px;line-height:1.45;">${item.detailHTML || escapeHTML(item.detailText)}</td>
+            <td style="padding:12px 10px;border:1px solid #CBD5E1;font-size:22px;line-height:1.45;">${item.detailHTML || escapeHTML(item.detailText)}</td>
             <td style="padding:12px 10px;border:1px solid #CBD5E1;text-align:right;font-weight:900;color:#15803D;font-size:22px;">${item.weight.toLocaleString()} KG</td>
           </tr>
         `).join('');
 
         return `
           <div class="wa-print-root" style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:1040px;padding:18px 22px;box-sizing:border-box;">
-            <style>.wa-print-root .ledger-detail-sub { font-size: 18px !important; margin-top: 4px !important; line-height: 1.4 !important; color: #334155 !important; }</style>
+            <style>.wa-print-root .ledger-detail-sub { font-size: 21px !important; font-weight: 600 !important; margin-top: 5px !important; line-height: 1.45 !important; color: #1E293B !important; }</style>
             ${isFirstPage ? `
             <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:12px;padding:16px 20px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
               <div>
@@ -4528,7 +4528,7 @@
         rowsHTML += `
           <tr style="background:${bg};font-size:20px;">
             <td style="padding:11px 10px;border:1px solid #CBD5E1;font-weight:800;vertical-align:top;white-space:nowrap;">${escapeHTML(item.dateStr)}</td>
-            <td style="padding:11px 10px;border:1px solid #CBD5E1;vertical-align:top;line-height:1.45;font-size:19px;">${item.detailHTML || escapeHTML(item.detailText)}</td>
+            <td style="padding:11px 10px;border:1px solid #CBD5E1;vertical-align:top;line-height:1.45;font-size:22px;">${item.detailHTML || escapeHTML(item.detailText)}</td>
             <td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700;">${item.weight ? item.weight.toLocaleString() + ' KG' : '-'}</td>
             ${showRate ? `<td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700;">${item.rate ? 'Rs. ' + item.rate.toLocaleString() : '-'}</td>` : ''}
             <td style="padding:11px 10px;border:1px solid #CBD5E1;text-align:right;vertical-align:top;color:#2563EB;font-weight:900;white-space:nowrap;">${item.billedAmt ? 'Rs. ' + item.billedAmt.toLocaleString() : '-'}</td>
@@ -4540,7 +4540,7 @@
 
       return `
         <div class="wa-print-root" style="font-family:'Inter',sans-serif;background:#FFFFFF;color:#0F172A;width:1040px;padding:18px 22px;box-sizing:border-box;">
-          <style>.wa-print-root .ledger-detail-sub { font-size: 18px !important; margin-top: 4px !important; line-height: 1.4 !important; color: #334155 !important; }</style>
+          <style>.wa-print-root .ledger-detail-sub { font-size: 21px !important; font-weight: 600 !important; margin-top: 5px !important; line-height: 1.45 !important; color: #1E293B !important; }</style>
           ${isFirstPage ? `
           <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:12px;padding:16px 20px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
             <div>
