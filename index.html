@@ -5974,22 +5974,57 @@
       openModal('modal-backup');
     }
 
-    async function listGoogleDriveBackups() {
-      if (!gAccessToken) return [];
+    async function getOrCreateChickenDriveFolder() {
+      if (!gAccessToken) return null;
       try {
-        const q = encodeURIComponent("name contains 'chicken_khata_backup' and trashed=false");
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,size,createdTime,description)&orderBy=createdTime desc`, {
+        const q = encodeURIComponent("name='Chicken Khata Backups' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
           headers: { Authorization: `Bearer ${gAccessToken}` }
         });
         if (res.ok) {
           const data = await res.json();
-          return (data.files || []).map(f => ({
-            id: f.id,
-            name: f.name,
-            size: f.size ? Math.round(Number(f.size) / 1024) + ' KB' : 'JSON',
-            createdTime: f.createdTime,
-            description: f.description || ''
-          }));
+          if (data.files && data.files.length > 0) return data.files[0].id;
+        }
+        const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${gAccessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            name: 'Chicken Khata Backups',
+            mimeType: 'application/vnd.google-apps.folder',
+            appProperties: { app_id: 'chicken_sales_app' }
+          })
+        });
+        if (createRes.ok) {
+          const folder = await createRes.json();
+          return folder.id || null;
+        }
+      } catch (e) {
+        console.warn('Folder lookup/create failed, falling back to root:', e);
+      }
+      return null;
+    }
+
+    async function listGoogleDriveBackups() {
+      if (!gAccessToken) return [];
+      try {
+        const q = encodeURIComponent("name contains 'chicken_khata_backup' and trashed=false");
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,size,createdTime,description,appProperties)&orderBy=createdTime desc`, {
+          headers: { Authorization: `Bearer ${gAccessToken}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          return (data.files || [])
+            .filter(f => f.appProperties?.app_id !== 'waste_app' && !(f.name || '').toLowerCase().includes('waste'))
+            .map(f => ({
+              id: f.id,
+              name: f.name,
+              size: f.size ? Math.round(Number(f.size) / 1024) + ' KB' : 'JSON',
+              createdTime: f.createdTime,
+              description: f.description || ''
+            }));
         } else if (res.status === 401) {
           signOutGoogle();
         }
@@ -6006,6 +6041,7 @@
       }
 
       const backupObj = {
+        app_id: 'chicken_sales_app',
         app: 'Live Chicken Khata & Trading Manager',
         version: 1,
         createdAt: new Date().toISOString(),
@@ -6025,11 +6061,14 @@
       if (btn) { btn.disabled = true; btn.innerText = 'Uploading to Google Drive...'; }
 
       try {
+        const folderId = await getOrCreateChickenDriveFolder();
         const metadata = {
           name: fileName,
           mimeType: 'application/json',
+          appProperties: { app_id: 'chicken_sales_app' },
           description: `${state.customers.length} Customers, ${state.suppliers.length} Farms, ${state.transactions.length} Txns`
         };
+        if (folderId) metadata.parents = [folderId];
 
         const boundary = '-------314159265358979323846';
         const delimiter = "\r\n--" + boundary + "\r\n";
@@ -6076,6 +6115,9 @@
         });
         if (!res.ok) throw new Error('Failed to download backup file');
         const parsed = await res.json();
+        if (parsed.app_id === 'waste_app' || (parsed.app || '').toLowerCase().includes('waste')) {
+          throw new Error('This backup belongs to the Waste App, not Live Chicken Sales App!');
+        }
         if (!Array.isArray(parsed.transactions)) throw new Error('Invalid backup format');
 
         state.suppliers = Array.isArray(parsed.suppliers) ? parsed.suppliers : [];
@@ -6210,6 +6252,7 @@
 
     function exportLocalBackupJSON() {
       const backupObj = {
+        app_id: 'chicken_sales_app',
         app: 'Live Chicken Khata & Trading Manager',
         version: 1,
         createdAt: new Date().toISOString(),
@@ -6229,6 +6272,10 @@
       reader.onload = (e) => {
         try {
           const parsed = JSON.parse(e.target.result);
+          if (parsed.app_id === 'waste_app' || (parsed.app || '').toLowerCase().includes('waste')) {
+            alert('This backup file belongs to the Waste App, not Live Chicken Sales App!');
+            return;
+          }
           if (!Array.isArray(parsed.transactions)) {
             alert('Invalid backup file.');
             return;
