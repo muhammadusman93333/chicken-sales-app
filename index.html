@@ -18,6 +18,9 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- html2canvas for High-Definition Full Statement Screenshot Capture -->
   <script src="js/html2canvas.min.js"></script>
+  <!-- jsPDF & AutoTable for Multi-Page Crisp Vector PDF Statements -->
+  <script src="js/jspdf.umd.min.js"></script>
+  <script src="js/jspdf.plugin.autotable.min.js"></script>
   <style>
     :root {
       --primary: #16A34A;
@@ -2074,15 +2077,23 @@
             </div>
           </div>
 
-          <!-- WhatsApp Sharing & Receipt Capture Buttons -->
+          <!-- WhatsApp Sharing (Vector PDF Primary + Image Option) -->
           <div class="no-print" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
-            <button type="button" class="btn-whatsapp" onclick="captureAndShareLedger('share', false)" style="margin-top:0;">
-              <ion-icon name="logo-whatsapp" style="font-size:16px;"></ion-icon>
-              <span>Full Statement WA</span>
+            <button type="button" class="btn-whatsapp" onclick="generateAndShareLedgerPDF('share', false)" style="margin-top:0;">
+              <ion-icon name="document-text-outline" style="font-size:16px;"></ion-icon>
+              <span>Share PDF (WA)</span>
             </button>
-            <button type="button" class="btn-whatsapp" onclick="captureAndShareLedger('share', true)" style="margin-top:0;background:#0F766E;">
+            <button type="button" class="btn-whatsapp" onclick="generateAndShareLedgerPDF('share', true)" style="margin-top:0;background:#0F766E;">
               <ion-icon name="scale-outline" style="font-size:16px;"></ion-icon>
-              <span>Weight (KG) Slip WA</span>
+              <span>Weight PDF (WA)</span>
+            </button>
+          </div>
+          <div class="no-print" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
+            <button type="button" class="icon-act-btn" style="justify-content:center;color:#15803D;border-color:#BBF7D0;background:#F0FDF4;" onclick="captureAndShareLedger('share', state.ledgerDisplayMode === 'WEIGHT_ONLY')">
+              <ion-icon name="logo-whatsapp"></ion-icon> Share Image (WA)
+            </button>
+            <button type="button" class="icon-act-btn" style="justify-content:center;color:#1D4ED8;border-color:#BFDBFE;background:#EFF6FF;" onclick="generateAndShareLedgerPDF('download', state.ledgerDisplayMode === 'WEIGHT_ONLY')">
+              <ion-icon name="document-outline"></ion-icon> Save PDF
             </button>
           </div>
           <div class="no-print" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px;">
@@ -4712,11 +4723,424 @@
         window._pendingWaUrl = `https://api.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`;
 
         const totalSize = generatedBlobs.reduce((s, b) => s + b.blob.size, 0);
-        showShareReadyModal(generatedBlobs[0].fileName, totalSize, totalPages);
+        showShareReadyModal(generatedBlobs[0].fileName, totalSize, totalPages, 'PNG');
       } catch (err) {
         closeShareProgressModal();
         alert('Error generating screenshot: ' + err.message);
       }
+    }
+
+    function pdfSafeText(str) {
+      return String(str || '')
+        .replace(/\(گاہک لے گیا\)/g, '(Customer Took Cash)')
+        .replace(/\(سابقہ بقایا\)/g, '(Previous Payable)')
+        .replace(/•/g, '|')
+        .replace(/[^\x20-\x7E\n]/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+
+    function buildPDFParticulars(item, isCust) {
+      const t = item.raw || {};
+      const lines = [];
+      const mainParts = [];
+      if (item.isBill) {
+        mainParts.push(isCust ? 'Chicken Supply' : 'Chicken Purchase');
+        if (t.slip_no) mainParts.push(`Slip #${t.slip_no}`);
+        if (t.vehicle_no) mainParts.push(`Veh: ${t.vehicle_no}`);
+        if (t.driver_name) mainParts.push(`Driver: ${t.driver_name}`);
+      } else {
+        const amt = Number(t.amount || 0);
+        if (amt < 0) {
+          mainParts.push(`${isCust ? 'Udhaar / Debit Adj.' : 'Payable / Credit Adj.'} (${t.payment_method || 'Cash'})`);
+        } else {
+          mainParts.push(`${isCust ? 'Payment Received' : 'Payment Paid'} (${t.payment_method || 'Cash'})`);
+        }
+        if (t.slip_no) mainParts.push(`Slip #${t.slip_no}`);
+        if (t.vehicle_no) mainParts.push(`Veh: ${t.vehicle_no}`);
+      }
+      lines.push(pdfSafeText(mainParts.join(' | ')));
+
+      if (item.isBill && !isCust && Number(t.total_expenses || 0) > 0) {
+        const amt = Number(t.amount || 0);
+        const wtAmt = t.weight_amount !== undefined ? Number(t.weight_amount) : (amt - Number(t.total_expenses || 0));
+        const expParts = [`Wt: Rs. ${wtAmt.toLocaleString()}`];
+        if (t.driver_salary) expParts.push(`Salary: Rs. ${Number(t.driver_salary).toLocaleString()}`);
+        if (t.vehicle_fuel) expParts.push(`Fuel: Rs. ${Number(t.vehicle_fuel).toLocaleString()}`);
+        if (t.driver_commission) expParts.push(`Comm: Rs. ${Number(t.driver_commission).toLocaleString()}`);
+        if (t.misc_expense) expParts.push(`Misc: Rs. ${Number(t.misc_expense).toLocaleString()}`);
+        lines.push(pdfSafeText(expParts.join(' | ')));
+      }
+
+      if (t.remarks) {
+        const cleanNote = pdfSafeText(t.remarks);
+        if (cleanNote) lines.push(`Note: ${cleanNote}`);
+      }
+      return lines.join('\n');
+    }
+
+    async function generateAndShareLedgerPDF(action = 'share', onlyWeight = false) {
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        alert('PDF engine is loading, please try again.');
+        return;
+      }
+
+      const selVal = document.getElementById('ledger-party-select')?.value || 'ALL';
+      const dateFrom = document.getElementById('ledger-date-from')?.value || '';
+      const dateTo = document.getElementById('ledger-date-to')?.value || '';
+      const isCust = state.ledgerPartyType === 'CUSTOMER';
+      const list = isCust ? state.customers : state.suppliers;
+      const party = list.find(p => p.id === Number(selVal)) || {
+        id: 'ALL',
+        name: isCust ? 'All Customers Consolidated' : 'All Farms Consolidated',
+        phone: '',
+        address: 'Live Poultry Market'
+      };
+
+      const rep = getPartyLedgerData(state.ledgerPartyType, selVal, dateFrom, dateTo);
+      const isSalesOnly = !onlyWeight && state.ledgerDisplayMode === 'SALES_ONLY';
+      const showRate = state.showLedgerRate !== false;
+      const showBal = state.showLedgerBalance !== false;
+
+      const periodText = (dateFrom && dateTo)
+        ? `${formatDisplayDate(dateFrom)} to ${formatDisplayDate(dateTo)}`
+        : (dateFrom ? `From ${formatDisplayDate(dateFrom)}` : (dateTo ? `Up to ${formatDisplayDate(dateTo)}` : 'All Historical Transactions'));
+      const todayStr = pdfSafeText(getSystemFormattedDateTime());
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const marginX = 10;
+      const usableW = pageWidth - marginX * 2;
+
+      const partyNameSafe = pdfSafeText(party.name) || 'Account Statement';
+      const phoneSafe = pdfSafeText(party.phone || 'N/A');
+      const addrSafe = pdfSafeText(party.address || '');
+
+      let allDisplayItems = onlyWeight
+        ? rep.items.filter(i => i.isBill && !i.isOpeningOrAdj)
+        : (isSalesOnly ? rep.items.filter(i => !i.isOpeningOrAdj) : rep.items);
+
+      let displayBilledTot = rep.totBilled;
+      let displayPaidTot = rep.totPaid;
+      let displayClosingBal = rep.closingBal;
+      if (!onlyWeight && isSalesOnly) {
+        let rb = 0;
+        displayBilledTot = 0;
+        displayPaidTot = 0;
+        allDisplayItems.forEach(it => {
+          displayBilledTot += Number(it.billedAmt || 0);
+          displayPaidTot += Number(it.paidAmt || 0);
+          rb += (Number(it.billedAmt || 0) - Number(it.paidAmt || 0));
+          it._salesOnlyBal = rb;
+        });
+        displayClosingBal = rb;
+      }
+
+      const statusLabel = isCust
+        ? (displayClosingBal > 0 ? `Customer Owes Rs. ${displayClosingBal.toLocaleString()}` : displayClosingBal < 0 ? `Customer Advance Rs. ${Math.abs(displayClosingBal).toLocaleString()}` : 'Settled (Rs. 0)')
+        : (displayClosingBal > 0 ? `We Owe Farm Rs. ${displayClosingBal.toLocaleString()}` : displayClosingBal < 0 ? `Advance Given Rs. ${Math.abs(displayClosingBal).toLocaleString()}` : 'Settled (Rs. 0)');
+
+      // Account Header Card
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(marginX, 10, usableW, 23, 2.5, 2.5, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(22, 163, 74);
+      const badgeTxt = onlyWeight
+        ? (isCust ? 'CUSTOMER / BUTCHER SHOP (KG ONLY)' : 'POULTRY FARM / SUPPLIER (KG ONLY)')
+        : (isCust ? 'CUSTOMER ACCOUNT' : 'SUPPLIER / FARM ACCOUNT');
+      doc.text(badgeTxt, marginX + 4, 15.5);
+
+      doc.setFontSize(14);
+      doc.setTextColor(15, 23, 42);
+      doc.text(partyNameSafe, marginX + 4, 22);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      const contactLine = `Tel: ${phoneSafe}${addrSafe ? '  |  ' + addrSafe : ''}`;
+      doc.text(contactLine, marginX + 4, 28);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text('STATEMENT PERIOD', pageWidth - marginX - 4, 15.5, { align: 'right' });
+
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(pdfSafeText(periodText), pageWidth - marginX - 4, 21.5, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(onlyWeight ? 22 : 100, onlyWeight ? 163 : 116, onlyWeight ? 74 : 139);
+      const countLine = onlyWeight
+        ? `Total: ${rep.totWeight.toLocaleString()} KG (${allDisplayItems.length} Slips)`
+        : `${allDisplayItems.length} Transactions`;
+      doc.text(countLine, pageWidth - marginX - 4, 28, { align: 'right' });
+
+      let tableStartY = 37;
+
+      if (!onlyWeight) {
+        const kpiCount = showBal ? 4 : 3;
+        const gap = 3;
+        const cardW = (usableW - gap * (kpiCount - 1)) / kpiCount;
+        const cards = [
+          {
+            label: 'TOTAL WEIGHT',
+            val: `${rep.totWeight.toLocaleString()} KG`,
+            fill: [255, 255, 255],
+            border: [203, 213, 225],
+            labelColor: [100, 116, 139],
+            valColor: [15, 23, 42]
+          },
+          {
+            label: isCust ? 'TOTAL SALES' : 'TOTAL PURCHASES',
+            val: `Rs. ${displayBilledTot.toLocaleString()}`,
+            fill: [239, 246, 255],
+            border: [191, 219, 254],
+            labelColor: [29, 78, 216],
+            valColor: [29, 78, 216]
+          },
+          {
+            label: isCust ? 'TOTAL RECEIVED' : 'TOTAL PAID',
+            val: `Rs. ${displayPaidTot.toLocaleString()}`,
+            fill: [240, 253, 244],
+            border: [187, 247, 208],
+            labelColor: [21, 128, 61],
+            valColor: [21, 128, 61]
+          }
+        ];
+        if (showBal) {
+          const isPos = displayClosingBal > 0;
+          const isNeg = displayClosingBal < 0;
+          cards.push({
+            label: 'CLOSING BALANCE',
+            val: statusLabel,
+            fill: isPos ? [254, 242, 242] : [240, 253, 244],
+            border: isPos ? [254, 202, 202] : [187, 247, 208],
+            labelColor: isPos ? [220, 38, 38] : isNeg ? [22, 163, 74] : [71, 85, 105],
+            valColor: isPos ? [220, 38, 38] : isNeg ? [22, 163, 74] : [71, 85, 105]
+          });
+        }
+
+        cards.forEach((c, idx) => {
+          const cx = marginX + idx * (cardW + gap);
+          doc.setFillColor(...c.fill);
+          doc.setDrawColor(...c.border);
+          doc.roundedRect(cx, 36, cardW, 17, 2, 2, 'FD');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7);
+          doc.setTextColor(...c.labelColor);
+          doc.text(c.label, cx + cardW / 2, 41.5, { align: 'center' });
+          doc.setFontSize(c.val.length > 18 ? 8.5 : 10.5);
+          doc.setTextColor(...c.valColor);
+          doc.text(c.val, cx + cardW / 2, 48.5, { align: 'center', maxWidth: cardW - 4 });
+        });
+        tableStartY = 56;
+      }
+
+      if (onlyWeight) {
+        const head = [['Date', 'Slip #', 'Vehicle #', 'Crates', 'Particulars', 'Net Weight']];
+        const body = allDisplayItems.map(item => [
+          pdfSafeText(item.dateStr),
+          pdfSafeText(item.slipNo),
+          pdfSafeText(item.vehicleNo),
+          pdfSafeText(String(item.crates)),
+          buildPDFParticulars(item, isCust),
+          `${item.weight.toLocaleString()} KG`
+        ]);
+        if (body.length === 0) {
+          body.push([{ content: 'No weight records in this period.', colSpan: 6, styles: { halign: 'center' } }]);
+        }
+        const foot = [[
+          { content: 'NET TOTAL VERIFIED WEIGHT', colSpan: 5, styles: { halign: 'left' } },
+          { content: `${rep.totWeight.toLocaleString()} KG`, styles: { halign: 'right', textColor: [134, 239, 172] } }
+        ]];
+
+        doc.autoTable({
+          startY: tableStartY,
+          head,
+          body,
+          foot,
+          showHead: 'everyPage',
+          showFoot: 'lastPage',
+          margin: { left: marginX, right: marginX, top: 12, bottom: 16 },
+          styles: {
+            font: 'helvetica',
+            fontSize: 9.5,
+            cellPadding: 2.5,
+            lineColor: [203, 213, 225],
+            lineWidth: 0.2,
+            textColor: [15, 23, 42],
+            valign: 'top'
+          },
+          headStyles: { fillColor: [6, 95, 70], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9.5 },
+          footStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 10 },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 22, fontStyle: 'bold' },
+            1: { cellWidth: 18, fontStyle: 'bold' },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 16, halign: 'right' },
+            4: { cellWidth: 'auto' },
+            5: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [21, 128, 61] }
+          }
+        });
+      } else {
+        const headRow = ['Date', 'Particulars / Details', 'Weight'];
+        if (showRate) headRow.push('Rate');
+        headRow.push(isCust ? 'Sale (Rs.)' : 'Bill (Rs.)');
+        headRow.push(isCust ? 'Recv (Rs.)' : 'Paid (Rs.)');
+        if (showBal) headRow.push('Balance');
+
+        const body = [];
+        if (rep.hasOpeningBal && !isSalesOnly) {
+          const bfRow = ['B/F', 'Opening Balance Brought Forward', '-'];
+          if (showRate) bfRow.push('-');
+          bfRow.push('-', '-');
+          if (showBal) bfRow.push(`Rs. ${rep.openingBal.toLocaleString()}`);
+          body.push(bfRow.map((val, cIdx) => ({
+            content: val,
+            styles: {
+              fillColor: [241, 245, 249],
+              fontStyle: 'bold',
+              halign: cIdx >= 2 ? 'right' : 'left'
+            }
+          })));
+        }
+
+        allDisplayItems.forEach(item => {
+          const rowBal = isSalesOnly ? item._salesOnlyBal : item.balance;
+          const row = [
+            pdfSafeText(item.dateStr),
+            buildPDFParticulars(item, isCust),
+            item.weight ? `${item.weight.toLocaleString()} KG` : '-'
+          ];
+          if (showRate) row.push(item.rate ? `Rs. ${item.rate.toLocaleString()}` : '-');
+          row.push(item.billedAmt ? `Rs. ${item.billedAmt.toLocaleString()}` : '-');
+          row.push(item.paidAmt ? `Rs. ${item.paidAmt.toLocaleString()}` : '-');
+          if (showBal) row.push({ content: `Rs. ${rowBal.toLocaleString()}`, _balVal: rowBal });
+          body.push(row);
+        });
+
+        if (body.length === 0) {
+          body.push([{ content: 'No transactions recorded in this period.', colSpan: headRow.length, styles: { halign: 'center' } }]);
+        }
+
+        const footRow = [
+          { content: 'NET PERIOD TOTALS', colSpan: 2, styles: { halign: 'left' } },
+          { content: `${rep.totWeight.toLocaleString()} KG`, styles: { halign: 'right' } }
+        ];
+        if (showRate) footRow.push({ content: '-', styles: { halign: 'right' } });
+        footRow.push({ content: `Rs. ${displayBilledTot.toLocaleString()}`, styles: { halign: 'right', textColor: [147, 197, 253] } });
+        footRow.push({ content: `Rs. ${displayPaidTot.toLocaleString()}`, styles: { halign: 'right', textColor: [134, 239, 172] } });
+        if (showBal) {
+          footRow.push({
+            content: `Rs. ${displayClosingBal.toLocaleString()}`,
+            styles: { halign: 'right', textColor: displayClosingBal > 0 ? [252, 165, 165] : [134, 239, 172] }
+          });
+        }
+
+        const colStyles = {
+          0: { cellWidth: 21, fontStyle: 'bold' },
+          1: { cellWidth: 'auto' },
+          2: { cellWidth: 21, halign: 'right', fontStyle: 'bold' }
+        };
+        let colPtr = 3;
+        const rateIdx = showRate ? colPtr++ : -1;
+        if (rateIdx !== -1) colStyles[rateIdx] = { cellWidth: 19, halign: 'right', fontStyle: 'bold' };
+        const billedIdx = colPtr++;
+        colStyles[billedIdx] = { cellWidth: 24, halign: 'right', fontStyle: 'bold', textColor: [37, 99, 235] };
+        const paidIdx = colPtr++;
+        colStyles[paidIdx] = { cellWidth: 24, halign: 'right', fontStyle: 'bold', textColor: [22, 163, 74] };
+        const balIdx = showBal ? colPtr++ : -1;
+        if (balIdx !== -1) colStyles[balIdx] = { cellWidth: 27, halign: 'right', fontStyle: 'bold' };
+
+        doc.autoTable({
+          startY: tableStartY,
+          head: [headRow],
+          body,
+          foot: [footRow],
+          showHead: 'everyPage',
+          showFoot: 'lastPage',
+          margin: { left: marginX, right: marginX, top: 12, bottom: 16 },
+          styles: {
+            font: 'helvetica',
+            fontSize: 9.5,
+            cellPadding: 2.5,
+            lineColor: [203, 213, 225],
+            lineWidth: 0.2,
+            textColor: [15, 23, 42],
+            valign: 'top'
+          },
+          headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9 },
+          footStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9.5 },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: colStyles,
+          didParseCell: function(data) {
+            if (data.section === 'head' && data.column.index >= 2) {
+              data.cell.styles.halign = 'right';
+            }
+            if (data.section === 'body' && balIdx !== -1 && data.column.index === balIdx && data.cell.raw && typeof data.cell.raw === 'object' && '_balVal' in data.cell.raw) {
+              const v = data.cell.raw._balVal;
+              data.cell.styles.textColor = v > 0 ? [220, 38, 38] : v < 0 ? [22, 163, 74] : [71, 85, 105];
+            }
+          }
+        });
+      }
+
+      const totalPages = doc.internal.getNumberOfPages();
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.setDrawColor(203, 213, 225);
+        doc.line(marginX, pageHeight - 11, pageWidth - marginX, pageHeight - 11);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`Generated: ${todayStr}`, marginX, pageHeight - 6.5);
+        const rightFooter = `Page ${p} of ${totalPages}  |  ${onlyWeight ? 'Total Weight: ' + rep.totWeight.toLocaleString() + ' KG' : statusLabel}`;
+        doc.text(rightFooter, pageWidth - marginX, pageHeight - 6.5, { align: 'right' });
+      }
+
+      const cleanName = (party.name || 'Statement').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const todayISO = getLocalTodayISO();
+      const fileName = onlyWeight
+        ? `Weight_Slip_${cleanName}_${todayISO}.pdf`
+        : `Chicken_Khata_${cleanName}_${todayISO}.pdf`;
+
+      const pdfBlob = doc.output('blob');
+
+      if (action === 'download') {
+        downloadBlob(pdfBlob, fileName);
+        showToast('Statement PDF saved!');
+        return;
+      }
+
+      const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+      const cleanPhone = (party.phone || '').replace(/[^0-9]/g, '');
+      const waPhone = cleanPhone.startsWith('0') ? '92' + cleanPhone.substring(1) : cleanPhone;
+
+      let msg = '';
+      if (onlyWeight) {
+        msg = `⚖️ *LIVE CHICKEN WEIGHT SLIP (PDF)*\n🏢 *${party.name}*\n📅 Date: ${getSystemFormattedDateTime()}\n📦 *Total Verified Weight: ${rep.totWeight.toLocaleString()} KG*\n\n(PDF Weight statement attached)`;
+      } else {
+        msg = `🐓 *LIVE CHICKEN KHATA STATEMENT (PDF)*\n🏢 *${party.name}*\n📅 Date: ${getSystemFormattedDateTime()}\n⚖️ Total Weight: ${rep.totWeight.toLocaleString()} KG\n💰 *Closing Balance: ${statusLabel}*\n\n(Multi-page PDF statement attached)`;
+      }
+
+      window._pendingShareFiles = [pdfFile];
+      window._pendingShareFile = pdfFile;
+      window._pendingShareBlobs = [{ blob: pdfBlob, fileName }];
+      window._pendingShareBlob = pdfBlob;
+      window._pendingShareFileName = fileName;
+      window._pendingShareTitle = `${party.name} - Khata Statement (PDF)`;
+      window._pendingShareText = msg;
+      window._pendingWaUrl = `https://api.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`;
+
+      showShareReadyModal(fileName, pdfBlob.size, totalPages, 'PDF');
     }
 
     function openShareProgressModal(totalItems) {
@@ -4736,25 +5160,30 @@
       modal.classList.add('open');
     }
 
-    function showShareReadyModal(fileName, fileSize, totalPages = 1) {
+    function showShareReadyModal(fileName, fileSize, totalPages = 1, fileKind = 'PNG') {
       const modal = document.getElementById('modal-share-sheet');
       const body = document.getElementById('share-modal-body');
       if (!modal || !body) return;
-      const sizeKb = Math.round(fileSize / 1024);
-      const pageLabel = totalPages > 1 ? `${totalPages} HD Pages (Anti-Blur)` : '1 HD Image';
+      const sizeKb = Math.max(1, Math.round(fileSize / 1024));
+      const isPDF = fileKind === 'PDF';
+      const pageLabel = isPDF
+        ? `${totalPages} ${totalPages > 1 ? 'Pages' : 'Page'} Vector PDF (Zero Blur)`
+        : (totalPages > 1 ? `${totalPages} HD Pages (Anti-Blur)` : '1 HD Image');
+      const readyTitle = isPDF ? 'PDF Statement Ready!' : 'HD Statement Ready!';
+      const saveLabel = isPDF ? 'Save PDF' : (totalPages > 1 ? 'Save All Images' : 'Save Image');
       body.innerHTML = `
         <div style="padding:14px 10px 20px;text-align:center;">
           <div style="width:54px;height:54px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:flex;align-items:center;justify-content:center;font-size:32px;margin:0 auto 10px;">
             <ion-icon name="checkmark-circle"></ion-icon>
           </div>
-          <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">HD Statement Ready!</h3>
+          <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">${readyTitle}</h3>
           <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:16px;">${pageLabel} • ${sizeKb} KB</p>
           <button type="button" onclick="triggerReadyNativeShare()" style="width:100%;background:#25D366;color:#fff;font-weight:800;font-size:14px;padding:13px;border-radius:12px;border:none;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;margin-bottom:10px;box-shadow:0 4px 12px rgba(37,211,102,0.3);">
-            <ion-icon name="logo-whatsapp" style="font-size:20px;"></ion-icon> Share ${totalPages > 1 ? totalPages + ' Pages ' : ''}to WhatsApp Now
+            <ion-icon name="logo-whatsapp" style="font-size:20px;"></ion-icon> Share ${isPDF ? 'PDF' : (totalPages > 1 ? totalPages + ' Pages' : 'Image')} to WhatsApp Now
           </button>
           <div style="display:flex;gap:8px;">
             <button type="button" onclick="triggerReadyDownload()" class="action-btn" style="flex:1;padding:10px;flex-direction:row;gap:5px;">
-              <ion-icon name="download-outline" style="margin:0;font-size:16px;"></ion-icon> Save ${totalPages > 1 ? 'All Images' : 'Image'}
+              <ion-icon name="download-outline" style="margin:0;font-size:16px;"></ion-icon> ${saveLabel}
             </button>
             <button type="button" onclick="closeShareProgressModal()" class="action-btn" style="flex:1;padding:10px;color:var(--text-muted);">
               Close
