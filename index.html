@@ -6010,7 +6010,7 @@
     async function listGoogleDriveBackups() {
       if (!gAccessToken) return [];
       try {
-        const q = encodeURIComponent("name contains 'chicken_khata_backup' and trashed=false");
+        const q = encodeURIComponent("(name contains 'chicken_sales_backup' or name contains 'chicken_khata_backup') and trashed=false");
         const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,size,createdTime,description,appProperties)&orderBy=createdTime desc`, {
           headers: { Authorization: `Bearer ${gAccessToken}` }
         });
@@ -6054,7 +6054,7 @@
       const now = new Date();
       const dateStr = getLocalTodayISO();
       const timeStr = String(now.getHours()).padStart(2, '0') + '-' + String(now.getMinutes()).padStart(2, '0');
-      const fileName = `chicken_khata_backup_${dateStr}_${timeStr}.json`;
+      const fileName = `chicken_sales_backup_${dateStr}_${timeStr}.json`;
       const jsonContent = JSON.stringify(backupObj, null, 2);
 
       const btn = document.getElementById('btn-backup-now');
@@ -6183,7 +6183,7 @@
         accountHTML = `
           <div style="background:var(--bg);border:1px dashed var(--border);border-radius:14px;padding:18px 14px;text-align:center;margin-bottom:14px;">
             <h4 style="font-size:14px;font-weight:800;margin-bottom:4px;">Google Drive Cloud Backup</h4>
-            <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">Sign in with your Google account to backup & restore your Live Chicken Khata ledgers (` + "`chicken_khata_backup`" + `).</p>
+            <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">Sign in with your Google account to backup & restore your Chicken Sales ledgers (` + "`chicken_sales_backup`" + `).</p>
             <button type="button" onclick="triggerGoogleLogin()" class="action-btn" style="width:100%;padding:11px;flex-direction:row;gap:8px;font-size:13px;">
               <ion-icon name="logo-google" style="margin:0;color:#EA4335;font-size:18px;"></ion-icon> Sign in with Google
             </button>
@@ -6261,7 +6261,7 @@
         transactions: state.transactions
       };
       const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' });
-      downloadBlob(blob, `chicken_khata_backup_${getLocalTodayISO()}.json`);
+      downloadBlob(blob, `chicken_sales_backup_${getLocalTodayISO()}.json`);
       showToast('Local .JSON backup downloaded!');
     }
 
