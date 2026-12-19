@@ -5369,10 +5369,22 @@
         }
       });
 
-      // Calculate total market pending balance (all customer receivables)
+      // Calculate total market pending balance (customer receivables up to dateTo, or all-time if no dateTo)
       let totalMarketPending = 0;
       state.customers.forEach(c => {
-        const bal = computeCustomerBalance(c.id);
+        let bal = 0;
+        if (!dateTo) {
+          bal = computeCustomerBalance(c.id);
+        } else {
+          state.transactions.forEach(t => {
+            if (Number(t.customer_id) !== Number(c.id)) return;
+            const dStr = String(t.date || '').slice(0, 10);
+            if (dStr && dStr > dateTo) return;
+            const amt = Number(t.amount || 0);
+            if (t.type === 'CUSTOMER_SALE') bal += amt;
+            else if (t.type === 'PAYMENT_IN') bal -= amt;
+          });
+        }
         if (bal > 0) totalMarketPending += bal;
       });
 
